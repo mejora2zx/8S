@@ -153,6 +153,10 @@ async function vPer(P){
     <div><label class="f" for="pDep">Departamento</label><select id="pDep"><option value="">Selecciona</option>${deps.map(d=>`<option ${d===e.departamento?'selected':''}>${esc(d)}</option>`).join('')}</select></div>
     <div style="flex:0 0 auto;display:flex;gap:8px"><button class="btn b1" id="pSave">${edPer?'Guardar cambios':'Agregar'}</button>${edPer?'<button class="btn b3" id="pCan">Cancelar</button>':''}</div></div>
     <div class="err" id="pErr" aria-live="polite"></div></div>
+   <div class="card"><h2>Agregar varias personas</h2><p class="sub">Copia desde Excel las columnas <b>Nómina, Nombre y Departamento</b> (en ese orden, con o sin encabezados) y pégalas aquí. Antes de guardar verás una revisión de cada renglón.</p>
+    <textarea id="mPeg" rows="5" placeholder="3812&#9;PEREZ LOPEZ JUAN CARLOS&#9;EXTRUSIÓN" style="width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 12px;font:inherit;font-size:14px"></textarea>
+    <div class="row" style="margin-top:10px;align-items:center"><button class="btn b2" id="mRev">Revisar</button><label style="display:flex;gap:6px;align-items:center;font-size:14px;font-weight:600"><input type="checkbox" id="mAct" style="width:auto;margin:0"> Actualizar a quienes ya existen</label></div>
+    <div id="mPrev"></div></div>
    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="flex:1">Personal (${EMP.length})</h2><div style="max-width:320px"><input id="pBus" type="search" placeholder="Buscar por nombre, nómina o departamento" value="${esc(fPer)}" aria-label="Buscar"></div></div>
     <div class="wrap"><table><thead><tr><th>Nómina</th><th>Nombre</th><th>Departamento</th><th></th></tr></thead><tbody>
     ${l.slice(0,300).map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.nombre)}</td><td>${esc(x.departamento)}</td><td class="acts"><button class="btn b3" data-ed="${esc(x.no)}">Editar</button> <button class="btn bd" data-del="${esc(x.no)}">Dar de baja</button></td></tr>`).join('')}
@@ -168,6 +172,32 @@ async function vPer(P){
       toast(edPer?'Cambios guardados':'Persona agregada'); edPer=null; vPer(P);
     }catch(e){ fallo(e); }
   };
+  // --- alta masiva pegando desde Excel ---
+  const revisar=()=>{
+    const act=$('mAct').checked, vistos=new Set(), conocidos=new Set(deps.map(d=>norm(d)));
+    const filas=$('mPeg').value.split(/\r?\n/).map(l=>l.split(/\t|;|,(?=[^,]*$)/).map(x=>x.trim())).filter(c=>c.join('').trim());
+    const R=filas.map(c=>{ const no=String(c[0]||'').replace(/\D/g,''), nombre=norm(c[1]), departamento=norm(c[2]);
+      if(!no&&/n[oó]mina|nomina|^no\.?$/i.test(c[0]||'')) return null;
+      let est='nuevo', msg='Nueva';
+      if(!no||!nombre||!departamento){ est='error'; msg='Faltan datos'; }
+      else if(vistos.has(no)){ est='error'; msg='Nómina repetida en la lista'; }
+      else if(EMP.some(x=>x.no===no)){ const x=EMP.find(y=>y.no===no); est=act?'act':'omit'; msg=act?`Se actualizará (antes: ${x.nombre} · ${x.departamento})`:`Ya existe (${x.nombre}) · se omite`; }
+      if(est!=='error'&&!conocidos.has(departamento)) msg+=' · departamento nuevo, revisa que esté bien escrito';
+      vistos.add(no); return {no,nombre,departamento,est,msg}; }).filter(Boolean);
+    const ok=R.filter(r=>r.est==='nuevo'||r.est==='act'), col={nuevo:'var(--ok)',act:'#B85A00',omit:'var(--ink2)',error:'var(--mal)'};
+    $('mPrev').innerHTML=R.length?`<div class="wrap" style="margin-top:12px"><table><thead><tr><th>Nómina</th><th>Nombre</th><th>Departamento</th><th>Revisión</th></tr></thead><tbody>
+      ${R.map(r=>`<tr><td>${esc(r.no)}</td><td>${esc(r.nombre)}</td><td>${esc(r.departamento)}</td><td style="color:${col[r.est]};font-weight:600">${esc(r.msg)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="row" style="margin-top:10px;align-items:center"><button class="btn b1" id="mGo" ${ok.length?'':'disabled'}>Guardar ${ok.length} persona${ok.length===1?'':'s'}</button><span class="sub" style="margin:0">${R.filter(r=>r.est==='error').length} con error · ${R.filter(r=>r.est==='omit').length} omitidas</span></div>`:'<p class="sub" style="margin-top:10px">No hay renglones para revisar.</p>';
+    const g=$('mGo'); if(g) g.onclick=async()=>{
+      g.disabled=true; g.textContent='Guardando…';
+      try{
+        for(let i=0;i<ok.length;i+=400){ const b=writeBatch(db); ok.slice(i,i+400).forEach(r=>b.set(doc(db,'empleados',r.no),{nombre:r.nombre,departamento:r.departamento})); await b.commit(); }
+        ok.forEach(r=>{ const i=EMP.findIndex(x=>x.no===r.no); const v={no:r.no,nombre:r.nombre,departamento:r.departamento}; if(i>=0) EMP[i]=v; else EMP.push(v); });
+        toast(`${ok.length} persona${ok.length===1?'':'s'} guardada${ok.length===1?'':'s'}`); vPer(P);
+      }catch(e){ g.disabled=false; g.textContent=`Guardar ${ok.length} personas`; fallo(e); }
+    };
+  };
+  $('mRev').onclick=revisar; $('mAct').onchange=()=>{ if($('mPrev').innerHTML) revisar(); };
   P.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ edPer=EMP.find(x=>x.no===b.dataset.ed); vPer(P); window.scrollTo({top:0}); });
   P.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
     const x=EMP.find(y=>y.no===b.dataset.del);
