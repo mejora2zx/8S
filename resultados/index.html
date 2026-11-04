@@ -471,13 +471,13 @@ function vHallazgos(){
 
 // ---------- Resumen anual (tabla por línea y mes) ----------
 const DCOL={'EXTRUSIÓN':'#0D18A8','IMPRESIÓN':'#FF4E00','CONVERSIÓN':'#9631F7','CORRUGADO':'#1E8E3E','CALIDAD':'#0096C7','INGENIERÍA':'#B8860B','ADMINISTRACIÓN PRODUCTIVA':'#D6336C'};
-const rs={y:'', dep:'', eq:'', eqs:[], open:false};
+const rs={y:'', dep:'', eq:'', co:'', eqs:[], open:false};
 const MCOL=['#0D18A8','#FF4E00','#1E8E3E','#9631F7','#0096C7','#D6336C'], MAXEQ=6;
 const multi=()=>rs.eqs.length>=2;
-function eqsDisp(){ return [...new Set(A.filter(x=>x.m.startsWith(rs.y)&&(!rs.dep||x.d===rs.dep)).map(x=>x.eq).filter(Boolean))].sort(nat); }
+function eqsDisp(){ return [...new Set(RP().filter(x=>x.m.startsWith(rs.y)&&(!rs.dep||x.d===rs.dep)).map(x=>x.eq).filter(Boolean))].sort(nat); }
 function syncEqs(){ const ok=new Set(eqsDisp()); rs.eqs=rs.eqs.filter(e=>ok.has(e)); rs.eq=rs.eqs.length===1?rs.eqs[0]:''; }
-function teamAreas(eq){ return [...new Set(A.filter(x=>x.eq===eq&&x.m.startsWith(rs.y)&&(!rs.dep||x.d===rs.dep)).map(x=>x.d+'|'+x.a))].map(k=>{const [d,a]=k.split('|');return {d,a};}).sort((x,y)=>DEPS.indexOf(x.d)-DEPS.indexOf(y.d)||nat(x.a,y.a)); }
-function teamAreaMes(eq,d,a,ym){ return avg(A.filter(x=>x.eq===eq&&x.d===d&&x.a===a&&x.m===ym).map(x=>x.p)); }
+function teamAreas(eq){ return [...new Set(RP().filter(x=>x.eq===eq&&x.m.startsWith(rs.y)&&(!rs.dep||x.d===rs.dep)).map(x=>x.d+'|'+x.a))].map(k=>{const [d,a]=k.split('|');return {d,a};}).sort((x,y)=>DEPS.indexOf(x.d)-DEPS.indexOf(y.d)||nat(x.a,y.a)); }
+function teamAreaMes(eq,d,a,ym){ return avg(RP().filter(x=>x.eq===eq&&x.d===d&&x.a===a&&x.m===ym).map(x=>x.p)); }
 function teamMes(eq,ym){ return avg(teamAreas(eq).map(z=>teamAreaMes(eq,z.d,z.a,ym)).filter(v=>v!=null)); }
 function tablaMulti(){
   const ms=mesesDe(rs.y); let b='';
@@ -490,19 +490,22 @@ function tablaMulti(){
   rs.eqs.forEach((eq,i)=>{ const tv=ms.map(m=>teamMes(eq,m)); b+=`<tr class="rcmp"><td class="ra"><span class="dotc" style="background:${MCOL[i]}"></span>${esc(eq)}</td>${tv.map(rcell).join('')}${rcell(avg(tv.filter(v=>v!=null)))}</tr>`; });
   return `<table class="rtab"><thead><tr><th class="ra">Área</th>${MC.map(m=>`<th>${m}</th>`).join('')}<th>Anual</th></tr></thead><tbody>${b}</tbody></table>`;
 }
-const RA=()=>rs.eq?A.filter(x=>x.eq===rs.eq):A;
+const RP=()=>rs.co?A.filter(x=>x.co===rs.co):A;
+const RA=()=>rs.eq?RP().filter(x=>x.eq===rs.eq):RP();
+const rFil=()=>!!(rs.eq||rs.co);
+function cosDisp(){ return [...new Set(A.filter(x=>x.m.startsWith(rs.y)&&(!rs.dep||x.d===rs.dep)).map(x=>x.co).filter(Boolean))].sort(nat); }
 function rAreaMes(a,d,ym){ return avg(RA().filter(x=>x.d===d&&x.a===a&&x.m===ym).map(x=>x.p)); }
 function rDepMes(d,ym){ return depProm(RA().filter(x=>x.m===ym),d); }
-function rPlantaMes(ym){ return rs.eq ? avg([...new Set(RA().filter(x=>x.m===ym).map(x=>x.d+'|'+x.a))].map(k=>{const [d,a]=k.split('|'); return rAreaMes(a,d,ym);})) : plantaProm(A.filter(x=>x.m===ym)); }
-function rDeps(){ const ds=rs.dep?[rs.dep]:DEPS; return rs.eq?ds.filter(d=>RA().some(x=>x.d===d&&x.m.startsWith(rs.y))):ds; }
-const rTitulo=()=>multi()?'Equipos '+rs.eqs.join(' vs '):rs.eq?'Equipo '+rs.eq:(rs.dep?DN[rs.dep]:'Planta');
+function rPlantaMes(ym){ return rs.eq ? avg([...new Set(RA().filter(x=>x.m===ym).map(x=>x.d+'|'+x.a))].map(k=>{const [d,a]=k.split('|'); return rAreaMes(a,d,ym);})) : plantaProm(RA().filter(x=>x.m===ym)); }
+function rDeps(){ const ds=rs.dep?[rs.dep]:DEPS; return rFil()?ds.filter(d=>RA().some(x=>x.d===d&&x.m.startsWith(rs.y))):ds; }
+const rTitulo=()=>(multi()?'Equipos '+rs.eqs.join(' vs '):rs.eq?'Equipo '+rs.eq:(rs.dep?DN[rs.dep]:'Planta'))+(rs.co?' · Coordinador '+rs.co:'');
 function mesesDe(y){ return MC.map((_,i)=>y+'-'+String(i+1).padStart(2,'0')); }
 function areaMes(a,d,ym){ return avg(A.filter(x=>x.d===d&&x.a===a&&x.m===ym).map(x=>x.p)); }
 function depMes(d,ym){ return depProm(A.filter(x=>x.m===ym),d); }
 function plantaMes(ym){ return plantaProm(A.filter(x=>x.m===ym)); }
 function areasAnio(d,y){
   const ms=mesesDe(y), con=new Set(RA().filter(x=>x.d===d&&x.m.startsWith(y)).map(x=>x.a));
-  const cat=rs.eq?[]:(CAT.areas||[]).filter(a=>a.d===d&&a.activa).map(a=>a.a);
+  const cat=rFil()?[]:(CAT.areas||[]).filter(a=>a.d===d&&a.activa).map(a=>a.a);
   return [...new Set([...cat,...con])].sort(nat);
 }
 const rcell=v=>v==null?'<td class="rz"></td>':`<td class="rz ${v>=META?'rv':'rr'}">${f1(v)}</td>`;
@@ -513,14 +516,14 @@ function tablaResumen(){
   deps.forEach(d=>{
     b+=`<tr class="rgr"><td colspan="14">${DN[d]}</td></tr>`;
     areasAnio(d,y).forEach(a=>{ const vs=ms.map(m=>rAreaMes(a,d,m)); b+=`<tr><td class="ra">${esc(a)}</td>${vs.map(rcell).join('')}${rcell(avg(vs.filter(v=>v!=null)))}</tr>`; });
-    if(rs.eq&&deps.length===1) return;
-    const dv=ms.map(m=>rDepMes(d,m)); b+=`<tr class="rdp"><td class="ra">Resultado ${DN[d]}${rs.eq?' · '+esc(rs.eq):''}</td>${dv.map(rcell).join('')}${rcell(avg(dv.filter(v=>v!=null)))}</tr>`;
+    if(rFil()&&deps.length===1) return;
+    const dv=ms.map(m=>rDepMes(d,m)); b+=`<tr class="rdp"><td class="ra">Resultado ${DN[d]}${rs.eq?' · '+esc(rs.eq):''}${rs.co?' · '+esc(rs.co):''}</td>${dv.map(rcell).join('')}${rcell(avg(dv.filter(v=>v!=null)))}</tr>`;
   });
-  if(rs.eq||!rs.dep){ const pv=ms.map(rPlantaMes); b+=`<tr class="rpl"><td class="ra">${rs.eq?'Resultado '+esc(rs.eq):'Resultado planta'}</td>${pv.map(rcell).join('')}${rcell(avg(pv.filter(v=>v!=null)))}</tr>`; }
+  if(rFil()||!rs.dep){ const pv=ms.map(rPlantaMes); b+=`<tr class="rpl"><td class="ra">${rs.eq?'Resultado '+esc(rs.eq)+(rs.co?' · '+esc(rs.co):''):rs.co?'Resultado '+esc(rs.co):'Resultado planta'}</td>${pv.map(rcell).join('')}${rcell(avg(pv.filter(v=>v!=null)))}</tr>`; }
   return `<table class="rtab"><thead><tr><th class="ra">Área</th>${MC.map(m=>`<th>${m}</th>`).join('')}<th>Anual</th></tr></thead><tbody>${b}</tbody></table>`;
 }
 function lineasSVG(){
-  const y=rs.y, ms=mesesDe(y), deps=(rs.eq||multi())?[]:(rs.dep?[rs.dep]:DEPS);
+  const y=rs.y, ms=mesesDe(y), deps=(rs.eq||rs.co||multi())?[]:rDeps();
   const todos=[...deps.flatMap(d=>ms.map(m=>rDepMes(d,m))),...(multi()?rs.eqs.flatMap(eq=>ms.map(m=>teamMes(eq,m))):ms.map(rPlantaMes))].filter(v=>v!=null), min=Math.max(0,Math.min(80,Math.floor((Math.min(...todos,100)-3)/10)*10));
   const W=900,H=320,L=36,R=12,T=16,B=28,max=100,xs=i=>L+(W-L-R)*(i+.5)/12,ys=v=>T+(H-T-B)*(1-(Math.max(min,v)-min)/(max-min));
   let g='';[0,10,20,30,40,50,60,70,80,90,100].filter(v=>v>=min).forEach(t=>g+=`<line x1="${L}" x2="${W-R}" y1="${ys(t)}" y2="${ys(t)}" stroke="#E3E6F0"/><text x="${L-6}" y="${ys(t)+4}" font-size="11" text-anchor="end" fill="#8A90A6">${t}</text>`);
@@ -529,6 +532,7 @@ function lineasSVG(){
   const series=deps.map(d=>({n:DN[d],c:DCOL[d],v:ms.map(m=>rDepMes(d,m))}));
   if(multi()) rs.eqs.forEach((eq,i)=>series.push({n:eq,c:MCOL[i],v:ms.map(m=>teamMes(eq,m)),w:rs.eqs.length<=2?3:2.6,lab:rs.eqs.length<=2}));
   else if(rs.eq) series.push({n:rs.eq,c:'#0D18A8',v:ms.map(rPlantaMes),w:3.5,lab:true});
+  else if(rs.co) series.push({n:rs.co,c:'#141833',v:ms.map(rPlantaMes),w:3.5,lab:true});
   else if(!rs.dep) series.push({n:'Planta',c:'#141833',v:ms.map(plantaMes),w:3.5});
   series.forEach(s=>{ let pth='',pen=false; s.v.forEach((v,i)=>{ if(v==null){pen=false;return;} pth+=(pen?'L':'M')+xs(i)+' '+ys(v)+' '; pen=true; });
     g+=`<path d="${pth}" fill="none" stroke="${s.c}" stroke-width="${s.w||2.2}" stroke-linejoin="round"/>`+s.v.map((v,i)=>v==null?'':`<circle cx="${xs(i)}" cy="${ys(v)}" r="${s.w?4:3}" fill="${s.c}"/>`).join('');
@@ -540,12 +544,13 @@ function vResumen(){
   const años=[...new Set(A.map(x=>x.m.slice(0,4)))].sort().reverse(); if(!rs.y) rs.y=años[0];
   return `<div class="filters"><label>Año<select id="sY">${años.map(a=>`<option ${a===rs.y?'selected':''}>${a}</option>`).join('')}</select></label>
     <label>Departamento<select id="sD"><option value="">Todos</option>${DEPS.map(d=>`<option value="${d}" ${d===rs.dep?'selected':''}>${DN[d]}</option>`).join('')}</select></label>
+    <label>Coordinador<select id="sC"><option value="">Todos</option>${cosDisp().map(c=>`<option ${c===rs.co?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
     <div class="flab2">Equipo Lean<details class="msel" id="sE" ${rs.open?'open':''}><summary>${rs.eqs.length?rs.eqs.length===1?esc(rs.eqs[0]):rs.eqs.length+' equipos':'Todos'}</summary><div class="mlist">
       <p class="mhint">Elige uno o hasta ${MAXEQ} para comparar.</p>${eqsDisp().map(e=>{const on=rs.eqs.includes(e);return `<label class="mopt"><input type="checkbox" class="eqc" value="${esc(e)}" ${on?'checked':''} ${!on&&rs.eqs.length>=MAXEQ?'disabled':''}>${on&&rs.eqs.length>1?`<span class="dotc" style="background:${MCOL[rs.eqs.indexOf(e)]}"></span>`:''}${esc(e)}</label>`;}).join('')}
       ${rs.eqs.length?'<button type="button" class="lnk" id="sELimpiar">Quitar selección</button>':''}</div></details></div>
     <div class="acts"><button class="btn b1" id="prS">Imprimir resumen</button></div></div>
-  <section class="panel" style="margin-top:0"><h2>Tendencia ${rs.y}${multi()?' · Comparativo de equipos':rs.eq?' · Equipo '+esc(rs.eq):rs.dep?' · '+DN[rs.dep]:' por departamento'}</h2><p class="sub">${multi()?'Promedio mensual de las áreas auditadas con cada equipo.':rs.eq?'Promedio mensual de las áreas auditadas con este equipo.':'Promedio mensual. La línea gruesa es el resultado de planta.'}</p><div class="chartbox">${lineasSVG()}</div></section>
-  <section class="panel"><h2>Calificaciones ${rs.y} por línea${multi()?' · Comparativo de equipos':rs.eq?' · Equipo '+esc(rs.eq):''}</h2><p class="sub">${multi()?'Solo las auditorías registradas con cada equipo; al final, el comparativo mensual. ':rs.eq?'Solo las auditorías registradas con este equipo. ':''}Verde: cumple la meta de ${META}. Rojo: debajo de la meta. Vacío: sin auditoría ese mes.</p><div class="wrap">${tablaResumen()}</div></section>`;
+  <section class="panel" style="margin-top:0"><h2>Tendencia ${rs.y}${multi()?' · Comparativo de equipos':rs.eq?' · Equipo '+esc(rs.eq):rs.dep?' · '+DN[rs.dep]:' por departamento'}${rs.co?' · '+esc(rs.co):''}</h2><p class="sub">${multi()?'Promedio mensual de las áreas auditadas con cada equipo.':rs.eq?'Promedio mensual de las áreas auditadas con este equipo.':rs.co?'Promedio mensual de las áreas auditadas con este coordinador o grupo.':'Promedio mensual. La línea gruesa es el resultado de planta.'}</p><div class="chartbox">${lineasSVG()}</div></section>
+  <section class="panel"><h2>Calificaciones ${rs.y} por línea${multi()?' · Comparativo de equipos':rs.eq?' · Equipo '+esc(rs.eq):''}${rs.co?' · '+esc(rs.co):''}</h2><p class="sub">${multi()?'Solo las auditorías registradas con cada equipo; al final, el comparativo mensual. ':rs.eq?'Solo las auditorías registradas con este equipo. ':''}Verde: cumple la meta de ${META}. Rojo: debajo de la meta. Vacío: sin auditoría ese mes.</p><div class="wrap">${tablaResumen()}</div></section>`;
 }
 function printResumen(){
   const hd=t=>`<div class="phh"><h2>${t}<span>${esc(rTitulo())}${rs.eq&&rs.dep?' · '+DN[rs.dep]:''} · Meta ${META}</span></h2><img src="${LOGO8S}" alt=""><img src="${LOGOZX}" alt=""></div>`;
@@ -553,7 +558,7 @@ function printResumen(){
 }
 
 // ---------- Plan de acción ----------
-const PLN={dep:-1, eq:'', area:'', por:'dep'};
+const PLN={dep:-1, eq:'', co:'', area:'', por:'dep'};
 // Cada hallazgo se guarda en "acciones/{folio}_{pregunta}". Lo registrado no se puede modificar (lo bloquean las reglas de Firebase);
 // solo la fecha de cierre se captura después, una vez. Las correcciones las hace Mejora Continua desde administración.
 const ACC={}, PLM={}, ED={}; const DIRTY=new Set();
@@ -572,7 +577,7 @@ function valPlan(f,n){ const g=ACC[kk(f,n)], e=ED[kk(f,n)]||{};
 function estatus(v){ if(v.g?.cierre) return ['Cerrado','e-cer']; if(!v.g) return ['Sin plan','e-sin']; if(v.g.compromiso<hoyISO()) return ['Vencido','e-ven']; return ['Abierto','e-abi']; }
 
 function planAreas(){
-  return [...new Set(base({ym:st.ym,dep:PLN.dep,co:'',eq:PLN.eq,q:''}).filter(x=>!PLN.area||x.a===PLN.area).map(x=>x.d+'|'+x.a))]
+  return [...new Set(base({ym:st.ym,dep:PLN.dep,co:PLN.co,eq:PLN.eq,q:''}).filter(x=>!PLN.area||x.a===PLN.area).map(x=>x.d+'|'+x.a))]
     .map(k=>{const [d,a]=k.split('|');return {d,a};}).sort((x,y)=>DEPS.indexOf(x.d)-DEPS.indexOf(y.d)||nat(x.a,y.a));
 }
 function barrasAnio(vs){
@@ -584,7 +589,7 @@ function barrasAnio(vs){
 }
 function miniBarras(d,a){ const vs=mesesDe(st.ym.slice(0,4)).map(m=>m<=st.ym?areaMes(a,d,m):null); return {svg:barrasAnio(vs),vs}; }
 const tablaMes=vs=>`<table class="pmes"><thead><tr><th>Mes</th><th>Meta</th><th>Real</th></tr></thead><tbody>${MC.map((m,i)=>`<tr><td>${m}</td><td>${META}</td><td class="${vs[i]==null?'':vs[i]>=META?'t-ok':'t-mal'}">${vs[i]==null?'':f1(vs[i])}</td></tr>`).join('')}</tbody></table>`;
-function planDeps(){ return DEPS.filter((d,i)=>(PLN.dep<0||PLN.dep===i)&&A.some(x=>x.m===st.ym&&x.d===d&&(!PLN.eq||x.eq===PLN.eq))); }
+function planDeps(){ return DEPS.filter((d,i)=>(PLN.dep<0||PLN.dep===i)&&A.some(x=>x.m===st.ym&&x.d===d&&(!PLN.eq||x.eq===PLN.eq)&&(!PLN.co||x.co===PLN.co))); }
 const PMAP=()=>Object.fromEntries((CAT.preguntas||[]).map(p=>[p.n,p]));
 // celdas del plan: editables en pantalla, texto al imprimir o en PDF
 function celdasPlan(h,modo){
@@ -605,22 +610,23 @@ function celdasPlan(h,modo){
 }
 const colsFin='<th style="width:16%">Acción a realizar</th><th style="width:10%">Responsable</th><th class="c" style="width:8%">Fecha compromiso</th><th class="c" style="width:8%">Fecha de cierre</th><th class="c" style="width:6%">Estatus</th>';
 function hojaPlanDep(d,modo='edit'){
-  const au=A.filter(x=>x.m===st.ym&&x.d===d&&(!PLN.eq||x.eq===PLN.eq)), pm=PMAP();
+  const fx=x=>(!PLN.eq||x.eq===PLN.eq)&&(!PLN.co||x.co===PLN.co), filt=!!(PLN.eq||PLN.co);
+  const au=A.filter(x=>x.m===st.ym&&x.d===d&&fx(x)), pm=PMAP();
   const hs=au.flatMap(x=>x.h.map(h=>({...h,a:x.a,f:x.f}))).sort((x,y)=>nat(x.a,y.a)||x.n-y.n);
-  const cal=PLN.eq?avg(au.map(x=>x.p)):depProm(au,d);
-  const vs=mesesDe(st.ym.slice(0,4)).map(m=>m<=st.ym?(PLN.eq?avg(A.filter(x=>x.m===m&&x.d===d&&x.eq===PLN.eq).map(x=>x.p)):depMes(d,m)):null);
+  const cal=depProm(au,d);
+  const vs=mesesDe(st.ym.slice(0,4)).map(m=>m<=st.ym?(filt?depProm(A.filter(x=>x.m===m&&x.d===d&&fx(x)),d):depMes(d,m)):null);
   const filas=Math.max(10,hs.length); let rows='', last='';
   for(let i=0;i<filas;i++){ const h=hs[i], p=h?pm[h.n]:null, nuevo=h&&h.a!==last; if(h) last=h.a;
     rows+=`<tr class="${nuevo&&i?'na':''}"><td class="c">${i+1}</td><td><b>${h?esc(h.a):''}</b>${h&&nuevo?`<span class="pquien">Folio ${h.f}</span>`:''}</td><td class="eaud">${h?`<b>${SN[h.s]}</b> · P${h.n}. ${esc(p?.t||'')}`:''}</td><td class="c">${h&&p?p.v:''}</td><td class="c">${h&&p?p.v:''}</td><td>${h?esc(h.c||'Sin comentario'):''}</td>${celdasPlan(h,modo)}</tr>`; }
   const na=new Set(au.map(x=>x.a)).size;
   return `<article class="pplan" data-nombre="${esc(DN[d]+(PLN.eq?' - '+PLN.eq:''))}">
-   <div class="phh"><h2>Plan de Acción 8S · ${DN[d]}<span>${ymTxt(st.ym)}${PLN.eq?' · Equipo '+esc(PLN.eq):''} · ${na} área${na===1?'':'s'} · ${hs.length} hallazgo${hs.length===1?'':'s'}</span></h2><div class="pcal ${cal>=META?'okc':'malc'}">${f1(cal)}<small>Calificación</small></div><img src="${LOGO8S}" alt=""><img src="${LOGOZX}" alt=""></div>
+   <div class="phh"><h2>Plan de Acción 8S · ${DN[d]}<span>${ymTxt(st.ym)}${PLN.eq?' · Equipo '+esc(PLN.eq):''}${PLN.co?' · '+esc(PLN.co):''} · ${na} área${na===1?'':'s'} · ${hs.length} hallazgo${hs.length===1?'':'s'}</span></h2><div class="pcal ${cal>=META?'okc':'malc'}">${f1(cal)}<small>Calificación</small></div><img src="${LOGO8S}" alt=""><img src="${LOGOZX}" alt=""></div>
    <div class="ptop"><div>${barrasAnio(vs)}</div>${tablaMes(vs)}</div>
    <table class="ptab"><thead><tr><th class="c" style="width:3%">#</th><th style="width:8%">Área</th><th style="width:18%">Elemento auditado</th><th class="c" style="width:4%">Valor</th><th class="c" style="width:5%">Puntos perdidos</th><th style="width:14%">Oportunidad</th>${colsFin}</tr></thead><tbody>${rows}</tbody></table>
   </article>`;
 }
 function hojaPlan(d,a,modo='edit'){
-  const au=A.filter(x=>x.m===st.ym&&x.d===d&&x.a===a&&(!PLN.eq||x.eq===PLN.eq));
+  const au=A.filter(x=>x.m===st.ym&&x.d===d&&x.a===a&&(!PLN.eq||x.eq===PLN.eq)&&(!PLN.co||x.co===PLN.co));
   const pm=PMAP(), hs=au.flatMap(x=>x.h.map(h=>({...h,f:x.f})));
   const cal=avg(au.map(x=>x.p)), eqs=[...new Set(au.map(x=>x.eq).filter(Boolean))].join(', '), om=OPM[st.ym]||{}, ops=[...new Set(au.map(x=>om[x.f]).filter(Boolean))].join(', ');
   const {svg,vs}=miniBarras(d,a), filas=Math.max(10,hs.length);
@@ -635,7 +641,7 @@ function hojaPlan(d,a,modo='edit'){
 function hojasPlan(modo='edit'){ return PLN.por==='area'||PLN.area ? planAreas().map(x=>hojaPlan(x.d,x.a,modo)) : planDeps().map(d=>hojaPlanDep(d,modo)); }
 function hallazgosPlan(){
   const ks=PLN.por==='area'||PLN.area ? planAreas().map(x=>x.d+'|'+x.a) : null;
-  return A.filter(x=>x.m===st.ym&&(PLN.dep<0||x.d===DEPS[PLN.dep])&&(!PLN.eq||x.eq===PLN.eq)&&(!ks||ks.includes(x.d+'|'+x.a))).flatMap(x=>x.h.map(h=>({f:x.f,n:h.n})));
+  return A.filter(x=>x.m===st.ym&&(PLN.dep<0||x.d===DEPS[PLN.dep])&&(!PLN.eq||x.eq===PLN.eq)&&(!PLN.co||x.co===PLN.co)&&(!ks||ks.includes(x.d+'|'+x.a))).flatMap(x=>x.h.map(h=>({f:x.f,n:h.n})));
 }
 function conteoPlan(){ const c={'Sin plan':0,'Abierto':0,'Vencido':0,'Cerrado':0}; const hs=hallazgosPlan(); hs.forEach(h=>c[estatus(valPlan(h.f,h.n))[0]]++); return {c,t:hs.length}; }
 function pintarConteo(){ const el=$('pCont'); if(!el) return; const {c,t}=conteoPlan();
@@ -644,12 +650,14 @@ function pintarGuardar(){ const b=$('pSave'); if(!b) return; const {reg,cie,inc}
 function vPlan(){
   const años=[...new Set(A.map(x=>x.m.slice(0,4)))].sort().reverse(), y=st.ym.slice(0,4), ms=[...new Set(A.filter(x=>x.m.startsWith(y)).map(x=>x.m))].sort();
   const pool=A.filter(x=>x.m===st.ym&&(PLN.dep<0||x.d===DEPS[PLN.dep]));
-  const eqs=[...new Set(pool.map(x=>x.eq).filter(Boolean))].sort(nat), ars=[...new Set(pool.filter(x=>!PLN.eq||x.eq===PLN.eq).map(x=>x.a))].sort(nat);
+  const cos=[...new Set(pool.map(x=>x.co).filter(Boolean))].sort(nat), pool2=pool.filter(x=>!PLN.co||x.co===PLN.co);
+  const eqs=[...new Set(pool2.map(x=>x.eq).filter(Boolean))].sort(nat), ars=[...new Set(pool2.filter(x=>!PLN.eq||x.eq===PLN.eq).map(x=>x.a))].sort(nat);
   if(!PLM[st.ym]) return `<div class="msg">Cargando planes de acción…</div>`;
   const lst=hojasPlan('edit'), nom=sessionStorage.getItem('plan8s-nombre')||'';
   return `<div class="filters"><label>Año<select id="fY">${años.map(a=>`<option ${a===y?'selected':''}>${a}</option>`).join('')}</select></label>
     <label>Mes<select id="fM">${ms.map(m=>`<option value="${m}" ${m===st.ym?'selected':''}>${MESES[+m.slice(5)-1]}</option>`).join('')}</select></label>
     <label>Departamento<select id="pD"><option value="">Todos</option>${DEPS.map((d,i)=>`<option value="${i}" ${PLN.dep===i?'selected':''}>${DN[d]}</option>`).join('')}</select></label>
+    <label>Coordinador<select id="pC"><option value="">Todos</option>${cos.map(c=>`<option ${c===PLN.co?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
     <label>Equipo Lean<select id="pE"><option value="">Todos</option>${eqs.map(e=>`<option ${e===PLN.eq?'selected':''}>${esc(e)}</option>`).join('')}</select></label>
     <label>Hoja por<select id="pH"><option value="dep" ${PLN.por==='dep'&&!PLN.area?'selected':''}>Departamento</option><option value="area" ${PLN.por==='area'||PLN.area?'selected':''}>Área</option></select></label>
     <label>Área<select id="pA"><option value="">Todas</option>${ars.map(a=>`<option ${a===PLN.area?'selected':''}>${esc(a)}</option>`).join('')}</select></label>
@@ -753,12 +761,13 @@ function render(){
   if(st.v==='hallazgos' && !OPM[st.ym]){ const ym=st.ym; cargarOp(ym).then(()=>{ if(st.v==='hallazgos'&&st.ym===ym) render(); }).catch(e=>console.error(e)); }
   if(st.v==='plan' && (!OPM[st.ym]||!PLM[st.ym])){ const ym=st.ym; Promise.all([cargarOp(ym),cargarPlanes(ym)]).then(()=>{ if(st.v==='plan'&&st.ym===ym) render(); }).catch(e=>{ console.error(e); PLM[ym]=true; if(st.v==='plan') render(); }); }
   app.innerHTML = st.v==='reporte'?vReporte():st.v==='hallazgos'?vHallazgos():st.v==='reconocimiento'?vReconocimiento():st.v==='resumen'?vResumen():st.v==='plan'?vPlan():vInicio();
-  if(st.v==='resumen'){ $('sY').onchange=e=>{rs.y=e.target.value; syncEqs(); render();}; $('sD').onchange=e=>{rs.dep=e.target.value; syncEqs(); render();};
+  if(st.v==='resumen'){ const syncCo=()=>{ if(rs.co&&!cosDisp().includes(rs.co)) rs.co=''; };
+    $('sY').onchange=e=>{rs.y=e.target.value; syncCo(); syncEqs(); render();}; $('sD').onchange=e=>{rs.dep=e.target.value; syncCo(); syncEqs(); render();}; $('sC').onchange=e=>{rs.co=e.target.value; syncEqs(); render();};
     $('sE').ontoggle=()=>{ rs.open=$('sE').open; };
     document.querySelectorAll('.eqc').forEach(c=>c.onchange=()=>{ if(c.checked){ if(rs.eqs.length<MAXEQ) rs.eqs.push(c.value); } else rs.eqs=rs.eqs.filter(e=>e!==c.value); rs.open=true; syncEqs(); render(); });
     const lq=$('sELimpiar'); if(lq) lq.onclick=()=>{ rs.eqs=[]; rs.open=false; syncEqs(); render(); }; $('prS').onclick=()=>{ $('print-root').innerHTML=printResumen(); setTimeout(()=>print(),80); }; }
   if(st.v==='plan'){ const on=(id,fn)=>{const e=$(id); if(e) e.onchange=fn;};
-    on('pD',e=>{PLN.dep=e.target.value===''?-1:+e.target.value; PLN.eq=''; PLN.area=''; render();}); on('pE',e=>{PLN.eq=e.target.value; PLN.area=''; render();}); on('pA',e=>{PLN.area=e.target.value; if(PLN.area) PLN.por='area'; render();}); on('pH',e=>{PLN.por=e.target.value; if(PLN.por==='dep') PLN.area=''; render();});
+    on('pD',e=>{PLN.dep=e.target.value===''?-1:+e.target.value; PLN.co=''; PLN.eq=''; PLN.area=''; render();}); on('pC',e=>{PLN.co=e.target.value; PLN.eq=''; PLN.area=''; render();}); on('pE',e=>{PLN.eq=e.target.value; PLN.area=''; render();}); on('pA',e=>{PLN.area=e.target.value; if(PLN.area) PLN.por='area'; render();}); on('pH',e=>{PLN.por=e.target.value; if(PLN.por==='dep') PLN.area=''; render();});
     const b=$('prP'); if(b) b.onclick=async()=>{ try{ await cargarOp(st.ym); }catch(e){} $('print-root').innerHTML=hojasPlan('print').join(''); setTimeout(()=>print(),80); };
     if(PLM[st.ym]) enlazarPlan(); }
   if(st.v==='reconocimiento'){
