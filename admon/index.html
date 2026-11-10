@@ -371,7 +371,28 @@ function vPla(P){
 function vAud(P){
   P.innerHTML=`<div class="card"><h2>Editar o eliminar una auditoría</h2><p class="sub">Busca el folio. <b>Editar</b> permite cambiar respuestas y hallazgos (la calificación se recalcula). <b>Eliminar</b> es para pruebas o capturas por error y no se puede deshacer. Los cambios se reflejan también en resultados.</p>
    <div class="row"><div class="s"><label class="f" for="fo">Folio</label><input id="fo" inputmode="numeric"></div><div style="flex:0 0 auto"><button class="btn b2" id="buscar">Buscar</button></div></div>
-   <div class="err" id="fErr" aria-live="polite"></div><div id="det"></div></div>`;
+   <div class="err" id="fErr" aria-live="polite"></div><div id="det"></div></div>
+   <div class="card"><h2>Buscar por mes y área</h2><p class="sub">Para las reuniones mensuales: elige el mes y el departamento (y si quieres un área) para ver todas sus auditorías. Con <b>Ver</b> se abre la auditoría con su firma.</p>
+   <div class="row"><div class="s" style="flex:0 0 200px"><label class="f" for="bMes">Mes</label><input id="bMes" type="month" value="${new Date().toISOString().slice(0,7)}"></div>
+     <div><label class="f" for="bDep">Departamento</label><select id="bDep"><option value="">Todos</option>${DEPS.map(d=>`<option value="${d}">${DN[d]}</option>`).join('')}</select></div>
+     <div><label class="f" for="bAre">Área</label><select id="bAre"><option value="">Todas</option></select></div>
+     <div style="flex:0 0 auto"><button class="btn b2" id="bBus">Buscar</button></div></div>
+   <div class="err" id="bErr" aria-live="polite"></div><div id="bLis"></div></div>`;
+  let RMES={ym:'',l:[]};
+  const cargarMes=async ym=>{ if(RMES.ym===ym) return RMES.l; const s=await getDoc(doc(db,'resumen',ym)); RMES={ym,l:s.exists()?(s.data().auditorias||[]):[]}; return RMES.l; };
+  const llenarAreas=async()=>{ const ym=$('bMes').value; if(!ym) return; try{ const l=await cargarMes(ym), d=$('bDep').value;
+      const as=[...new Set(l.filter(x=>!d||x.d===d).map(x=>x.a))].sort(nat); $('bAre').innerHTML='<option value="">Todas</option>'+as.map(x=>`<option>${esc(x)}</option>`).join(''); }catch(e){ console.error(e); } };
+  const listar=async()=>{
+    const ym=$('bMes').value, d=$('bDep').value, ar=$('bAre').value; $('bLis').innerHTML=''; $('bErr').textContent='';
+    if(!ym){ $('bErr').textContent='Elige el mes.'; return; }
+    try{ const l=(await cargarMes(ym)).filter(x=>(!d||x.d===d)&&(!ar||x.a===ar)).sort((x,y)=>DEPS.indexOf(x.d)-DEPS.indexOf(y.d)||nat(x.a,y.a)||String(x.fe).localeCompare(String(y.fe)));
+      if(!l.length){ $('bErr').textContent='No hay auditorías con esos filtros.'; return; }
+      $('bLis').innerHTML=`<p class="sub" style="margin:12px 0 6px">${l.length} auditoría${l.length===1?'':'s'}</p><div class="wrap"><table><thead><tr><th>Folio</th><th>Área</th><th>Departamento</th><th>Fecha</th><th>Calificación</th><th>Equipo</th><th></th></tr></thead><tbody>
+        ${l.map(x=>`<tr><td>${x.f}</td><td><b>${esc(x.a)}</b></td><td>${esc(DN[x.d]||x.d)}</td><td>${esc(String(x.fe||'').split('-').reverse().join('/'))}</td><td>${x.p}</td><td>${esc(x.eq||'')}</td><td class="acts"><button class="btn b2" data-ver="${x.f}">Ver</button></td></tr>`).join('')}</tbody></table></div>`;
+      $('bLis').querySelectorAll('[data-ver]').forEach(b=>b.onclick=()=>{ $('fo').value=b.dataset.ver; buscar(); window.scrollTo({top:0,behavior:'smooth'}); });
+    }catch(e){ fallo(e); }
+  };
+  $('bMes').onchange=llenarAreas; $('bDep').onchange=llenarAreas; $('bBus').onclick=listar; llenarAreas();
   const buscar=async()=>{
     const f=$('fo').value.replace(/\D/g,''); $('det').innerHTML=''; $('fErr').textContent='';
     if(!f) return;
