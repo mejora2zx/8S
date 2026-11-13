@@ -73,6 +73,23 @@ textarea{min-height:84px;resize:vertical}
 .seg button[aria-pressed=true].nn{background:var(--mal);color:#fff}
 .com{grid-column:2/4}
 .com textarea.req{border-color:var(--mal)}
+.pend{margin-bottom:22px}
+.pend h2{margin:0;font-size:20px}
+.pend .ptop{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;justify-content:space-between}
+.pend .quien{font-size:14px;color:var(--ink2)}
+.pend .lnk{background:none;border:0;color:var(--naranja);font-weight:700;cursor:pointer;padding:0;text-decoration:underline;font-size:14px}
+.pbarr{height:10px;border-radius:5px;background:var(--bg);overflow:hidden;margin:10px 0 14px}
+.pbarr i{display:block;height:100%;background:var(--ok)}
+.plist{display:flex;flex-wrap:wrap;gap:8px}
+.pchip{border:2px solid var(--mal);background:transparent;color:var(--ink);border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;min-height:48px;text-align:left;line-height:1.2}
+.pchip small{display:block;font-weight:500;color:var(--ink2);font-size:12px}
+.pchip:hover{background:rgba(215,38,30,.08)}
+.phecha{border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px;line-height:1.25}
+.phecha b{color:var(--ok)}
+.pend details{margin-top:14px}
+.pend summary{cursor:pointer;font-weight:700;color:var(--ink2)}
+.pend .quienbtns{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.pmsg{color:var(--ink2);margin:6px 0 0}
 .com textarea{scroll-margin-top:110px;scroll-margin-bottom:120px}
 .big{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
 .big .n{font-size:72px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
@@ -125,6 +142,7 @@ textarea{min-height:84px;resize:vertical}
 
   <!-- Paso 1 -->
   <section id="p1">
+    <div class="card pend" id="pend"></div>
     <h1>Datos de la auditoría</h1>
     <p class="sub">Captura el número de nómina de la persona auditada y selecciona el área.</p>
     <div class="card grid">
@@ -202,6 +220,49 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const nat = (a,b) => a.localeCompare(b,'es',{numeric:true,sensitivity:'base'});
 
 let db, CAT;
+// ---------- Auditorías pendientes del auditor ----------
+const AUDITORES_DEF = ['NAYELY ABIGAIL CANDIA LEAL','EMILIANO JOEL CALDERÓN PUEBLA'];
+const KEY_AUD = 'aud8s-auditor';
+let MESDATA = {ym:'', l:[]};
+const auditores = () => (CAT?.auditores?.length ? CAT.auditores : AUDITORES_DEF);
+const yo = () => { try{ return localStorage.getItem(KEY_AUD)||''; }catch(e){ return ''; } };
+const MESES_N = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+async function cargarMesActual(){
+  const ym = hoyLocal().slice(0,7);
+  try{ const s = await getDoc(doc(db,'resumen',ym)); MESDATA = {ym, l: s.exists() ? (s.data().auditorias||[]) : []}; }
+  catch(e){ MESDATA = {ym, l:null}; }
+}
+const corto = n => n.split(' ').slice(0,1).join(' ').replace(/^./,c=>c)+' '+(n.split(' ')[2]||'');
+function pintarPend(){
+  const box = $('pend'); if(!box || !CAT) return;
+  const me = yo();
+  if(!me || !auditores().includes(me)){
+    box.innerHTML = `<h2>¿Quién está auditando?</h2><p class="pmsg">Elige tu nombre para ver tus auditorías pendientes del mes. Este dispositivo lo recordará.</p>
+      <div class="quienbtns">${auditores().map(a=>`<button class="btn b2" type="button" data-yo="${esc(a)}">${esc(a)}</button>`).join('')}</div>`;
+    box.querySelectorAll('[data-yo]').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem(KEY_AUD,b.dataset.yo); }catch(e){} pintarPend(); });
+    return;
+  }
+  const mes = MESES_N[+MESDATA.ym.slice(5)-1] || '';
+  const mias = (CAT.areas||[]).filter(a=>a.activa && a.auditor===me).sort((x,y)=>nat(x.d,y.d)||nat(x.a,y.a));
+  const head = `<div class="ptop"><h2>Tus auditorías de ${mes}</h2><span class="quien">${esc(me)} · <button class="lnk" type="button" id="pCambiar">Cambiar</button></span></div>`;
+  if(MESDATA.l===null){ box.innerHTML = head+'<p class="pmsg">No se pudo revisar el avance del mes. Revisa la conexión.</p>'; }
+  else if(!mias.length){ box.innerHTML = head+'<p class="pmsg">No tienes áreas asignadas. Pide a administración que te asigne tus líneas.</p>'; }
+  else{
+    const hechas = new Map(); MESDATA.l.forEach(x=>{ if(!hechas.has(x.d+'|'+x.a)) hechas.set(x.d+'|'+x.a, x); });
+    const pend = mias.filter(a=>!hechas.has(a.d+'|'+a.a)), ok = mias.filter(a=>hechas.has(a.d+'|'+a.a));
+    const pct = Math.round(ok.length/mias.length*100);
+    box.innerHTML = head + `<p class="pmsg"><b>${ok.length} de ${mias.length}</b> auditorías hechas${pend.length?` · <b style="color:var(--mal)">${pend.length} pendiente${pend.length===1?'':'s'}</b>`:' · ¡Todas completas!'}</p>
+      <div class="pbarr" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      ${pend.length?`<div class="plist">${pend.map(a=>`<button class="pchip" type="button" data-d="${esc(a.d)}" data-a="${esc(a.a)}">${esc(a.a)}<small>${esc(DEPN[a.d]||a.d)}</small></button>`).join('')}</div><p class="pmsg" style="font-size:13px">Toca un área pendiente para empezar su auditoría.</p>`:''}
+      ${ok.length?`<details><summary>Hechas (${ok.length})</summary><div class="plist" style="margin-top:10px">${ok.map(a=>{const x=hechas.get(a.d+'|'+a.a);return `<div class="phecha">${esc(a.a)} · <b>${x.p}</b><br><small>${esc(String(x.fe||'').split('-').reverse().join('/'))}</small></div>`;}).join('')}</div></details>`:''}`;
+    box.querySelectorAll('.pchip').forEach(b=>b.onclick=()=>{
+      st.dep=b.dataset.d; st.area=b.dataset.a; st.coord=''; st.equipo='';
+      pintarP1(); guardarBorrador(); actualizarBarra();
+      const n=$('nomina'); n.scrollIntoView({block:'center',behavior:'smooth'}); setTimeout(()=>n.focus({preventScroll:true}),300);
+    });
+  }
+  const c=$('pCambiar'); if(c) c.onclick=()=>{ try{ localStorage.removeItem(KEY_AUD); }catch(e){} pintarPend(); };
+}
 let st = nuevo();
 function nuevo(){ return {paso:1, nomina:'', operador:'', dep:'', area:'', coord:'', equipo:'', quin:'1', sAct:0, resp:{}, com:{}}; }
 
@@ -336,9 +397,9 @@ async function guardar(){
   const btn=$('btnSig'); btn.disabled=true; btn.textContent='Guardando…'; $('msg').textContent='';
   const fecha=hoyLocal(), mes=fecha.slice(0,7), ps=puntosS(), cal=ps.reduce((a,b)=>a+b,0);
   const respuestas = CAT.preguntas.map(p=>({n:p.n, s:p.s, cumple:cumple(p.n)?'Si':'No', punto:cumple(p.n)?p.v:0, comentario: cumple(p.n)?'':(st.com[p.n]||'').trim()}));
-  const aud = {fecha, mes, quincena:+st.quin, departamento:st.dep, area:st.area, nomina:st.nomina, operador:st.operador, coordinador:st.coord, equipo:st.equipo,
+  const aud = {fecha, mes, quincena:+st.quin, departamento:st.dep, area:st.area, nomina:st.nomina, operador:st.operador, coordinador:st.coord, equipo:st.equipo, auditor:yo(),
                calificacion:cal, puntosS:ps, respuestas, firma:firmaDataURL(), origen:'html'};
-  const resumen = {d:st.dep, a:st.area, fe:fecha, q:+st.quin, p:cal, sp:ps, eq:st.equipo, co:st.coord,
+  const resumen = {d:st.dep, a:st.area, fe:fecha, q:+st.quin, p:cal, sp:ps, eq:st.equipo, co:st.coord, au:yo(),
                    h: respuestas.filter(r=>r.cumple==='No').map(r=>({s:r.s, n:r.n, c:r.comentario}))};
   try{
     const folio = await runTransaction(db, async tx=>{
@@ -380,7 +441,7 @@ function actualizarBarra(){
 }
 function irA(p){
   st.paso=p; ['p1','p2','p3','p4'].forEach((id,i)=>$(id).classList.toggle('hide', i!==p-1));
-  if(p===1) pintarP1(); if(p===2) pintarP2(); if(p===3) pintarP3();
+  if(p===1){ pintarP1(); pintarPend(); } if(p===2) pintarP2(); if(p===3) pintarP3();
   actualizarHdr(); actualizarBarra(); guardarBorrador(); window.scrollTo({top:0});
 }
 $('btnSig').onclick = ()=>{
@@ -397,7 +458,7 @@ $('btnAtras').onclick = ()=>{
   if(st.paso===2){ if(st.sAct>0){ st.sAct--; pintarP2(); actualizarBarra(); window.scrollTo({top:0}); } else irA(1); }
   else if(st.paso===3){ st.sAct=7; irA(2); }
 };
-$('btnNueva').onclick = ()=>{ st=nuevo(); $('who').textContent=''; borrarFirma(); irA(1); };
+$('btnNueva').onclick = async ()=>{ st=nuevo(); $('who').textContent=''; borrarFirma(); irA(1); await cargarMesActual(); pintarPend(); };
 
 // ---------- Inicio ----------
 async function iniciar(){
@@ -413,6 +474,7 @@ async function iniciar(){
     const c = await getDoc(doc(db,'catalogos','general'));
     if(!c.exists()) throw new Error('sin-catalogo');
     CAT = c.data(); CAT.preguntas.sort((a,b)=>a.n-b.n);
+    await cargarMesActual();
   }catch(e){ aviso(e.message==='sin-catalogo' ? 'Aún no se han cargado los catálogos en Firebase (usa importar.html).' : 'No se pudieron cargar los catálogos. Revisa la conexión y recarga la página.'); $('bar').classList.add('hide'); return; }
   let b=null; try{ b=JSON.parse(localStorage.getItem(KEY)||'null'); }catch(e){}
   if(b && b.area){
