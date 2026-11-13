@@ -96,6 +96,7 @@ td.acts .btn{padding:6px 10px;font-size:13px}
       <button class="tab" role="tab" data-t="equ" aria-selected="false">Equipos Lean</button>
       <button class="tab" role="tab" data-t="aud" aria-selected="false">Auditorías</button>
       <button class="tab" role="tab" data-t="pla" aria-selected="false">Planes de acción</button>
+      <button class="tab" role="tab" data-t="ava" aria-selected="false">Avance del mes</button>
     </div>
     <div id="panel"></div>
   </section>
@@ -137,7 +138,7 @@ async function guardarCat(campo){ await updateDoc(doc(db,'catalogos','general'),
 
 async function render(){
   const P=$('panel'); P.innerHTML='<div class="card">Cargando…</div>';
-  try{ if(tab==='per') await vPer(P); if(tab==='are') await vAre(P); if(tab==='equ') await vEqu(P); if(tab==='aud') vAud(P); if(tab==='pla') vPla(P); }
+  try{ if(tab==='per') await vPer(P); if(tab==='are') await vAre(P); if(tab==='equ') await vEqu(P); if(tab==='aud') vAud(P); if(tab==='pla') vPla(P); if(tab==='ava') await vAva(P); }
   catch(e){ console.error(e); P.innerHTML=`<div class="card">${e.code==='permission-denied'?'Tu cuenta no tiene permiso de administración. Pide que la agreguen a las reglas de Firestore.':'No se pudo cargar la información. Recarga la página.'}</div>`; }
 }
 
@@ -213,11 +214,33 @@ async function vAre(P){
     <div><label class="f" for="aNom">Nombre del área</label><input id="aNom" placeholder="Ej. EXT 7"></div>
     <div><label class="f" for="aDep">Departamento</label><select id="aDep"><option value="">Selecciona</option>${DEPS.map(d=>`<option value="${d}">${DN[d]}</option>`).join('')}</select></div>
     <div style="flex:0 0 auto"><button class="btn b1" id="aAdd">Agregar</button></div></div><div class="err" id="aErr" aria-live="polite"></div></div>
-   <div class="card"><h2>Áreas</h2><p class="sub">Un área "En pausa" no aparece en la captura y en resultados se muestra como "En pausa". El cambio se guarda al momento.</p>
+   <div class="card"><h2>Asignar auditores en bloque</h2><p class="sub">Copia desde Excel las columnas <b>Área y Auditor</b> (en ese orden) y pégalas aquí. En auditor basta con el nombre, por ejemplo "Nayely" o "Emiliano".</p>
+    <textarea id="rPeg" rows="4" placeholder="EXT 1&#9;Nayely" style="width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 12px;font:inherit;font-size:14px"></textarea>
+    <div class="row" style="margin-top:10px"><button class="btn b2" id="rRev">Revisar</button></div><div id="rPrev"></div></div>
+   <div class="card"><h2>Áreas</h2><p class="sub">Un área "En pausa" no aparece en la captura y en resultados se muestra como "En pausa". El <b>auditor asignado</b> es quien ve el área en sus pendientes del mes. Los cambios se guardan al momento.</p>
    <div class="wrap"><table><tbody>${DEPS.map(d=>{ const as=CAT.areas.map((a,i)=>({...a,i})).filter(a=>a.d===d).sort((x,y)=>nat(x.a,y.a));
-     return `<tr><td colspan="3" class="grp">${DN[d]} (${as.length})</td></tr>`+as.map(a=>`<tr><td>${esc(a.a)}</td>
+     return `<tr><td colspan="4" class="grp">${DN[d]} (${as.length})</td></tr>`+as.map(a=>`<tr><td>${esc(a.a)}</td>
+      <td><select class="selAud" data-i="${a.i}" aria-label="Auditor de ${esc(a.a)}" style="min-width:200px;margin:0;min-height:0;padding:6px 8px"><option value="">Sin asignar</option>${AUDS().map(x=>`<option ${x===a.auditor?'selected':''}>${esc(x)}</option>`).join('')}</select></td>
       <td><label class="sw"><input type="checkbox" data-i="${a.i}" ${a.activa?'checked':''} aria-label="${esc(a.a)} activa"><i></i><span class="${a.activa?'on':'off'}">${a.activa?'Activa':'En pausa'}</span></label></td>
       <td class="acts"><button class="btn bd" data-del="${a.i}">Eliminar</button></td></tr>`).join(''); }).join('')}</tbody></table></div></div>`;
+  P.querySelectorAll('.selAud').forEach(s=>s.onchange=async()=>{
+    const i=+s.dataset.i, prev=CAT.areas[i].auditor||''; CAT.areas[i].auditor=s.value;
+    try{ await guardarCat('areas'); toast(`${CAT.areas[i].a}: ${s.value||'sin asignar'}`); }catch(e){ CAT.areas[i].auditor=prev; s.value=prev; fallo(e); }
+  });
+  $('rRev').onclick=()=>{
+    const filas=$('rPeg').value.split(/\r?\n/).map(l=>l.split(/\t|;/).map(x=>x.trim())).filter(c=>c.join('').trim());
+    const R=filas.map(c=>{ const nom=(c[0]||''), au=norm(c[1]);
+      const ar=CAT.areas.findIndex(x=>x.a.toLowerCase()===nom.toLowerCase()); const sa=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,''); const m=AUDS().filter(x=>au&&sa(au).split(' ').every(w=>sa(x).split(' ').includes(w)));
+      if(/^(área|area)$/i.test(nom)) return null;
+      if(ar<0) return {nom,au,msg:'No existe esa área',ok:false};
+      if(m.length!==1) return {nom,au,msg:au?'No se reconoce el auditor':'Falta el auditor',ok:false};
+      return {nom:CAT.areas[ar].a,i:ar,aud:m[0],msg:CAT.areas[ar].auditor===m[0]?'Sin cambio':`Asignar a ${m[0]}`,ok:true}; }).filter(Boolean);
+    const ok=R.filter(r=>r.ok&&r.msg!=='Sin cambio');
+    $('rPrev').innerHTML=R.length?`<div class="wrap" style="margin-top:12px"><table><thead><tr><th>Área</th><th>Revisión</th></tr></thead><tbody>${R.map(r=>`<tr><td>${esc(r.nom)}</td><td style="font-weight:600;color:${r.ok?(r.msg==='Sin cambio'?'var(--ink2)':'var(--ok)'):'var(--mal)'}">${esc(r.msg)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="row" style="margin-top:10px"><button class="btn b1" id="rGo" ${ok.length?'':'disabled'}>Guardar ${ok.length} asignaci${ok.length===1?'ón':'ones'}</button></div>`:'<p class="sub" style="margin-top:10px">No hay renglones para revisar.</p>';
+    const g=$('rGo'); if(g) g.onclick=async()=>{ const copia=CAT.areas.map(x=>({...x})); ok.forEach(r=>CAT.areas[r.i].auditor=r.aud);
+      try{ await guardarCat('areas'); toast(`${ok.length} asignaciones guardadas`); vAre(P); }catch(e){ CAT.areas=copia; fallo(e); } };
+  };
   P.querySelectorAll('.sw input').forEach(c=>c.onchange=async()=>{
     const i=+c.dataset.i, prev=CAT.areas[i].activa; CAT.areas[i].activa=c.checked;
     try{ await guardarCat('areas'); toast(`${CAT.areas[i].a}: ${c.checked?'activa':'en pausa'}`); vAre(P); }catch(e){ CAT.areas[i].activa=prev; c.checked=prev; fallo(e); }
@@ -327,6 +350,29 @@ async function editarAud(f,a){
     };
   };
   pintar();
+}
+
+// ---------- Auditores y avance del mes ----------
+const AUDITORES_DEF=['NAYELY ABIGAIL CANDIA LEAL','EMILIANO JOEL CALDERÓN PUEBLA'];
+const AUDS=()=>(CAT?.auditores?.length?CAT.auditores:AUDITORES_DEF);
+const MESNA=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+let avYM=new Date().toISOString().slice(0,7);
+async function vAva(P){
+  await cargarCat();
+  const s=await getDoc(doc(db,'resumen',avYM)), L=s.exists()?(s.data().auditorias||[]):[];
+  const hechas=new Map(); L.forEach(x=>{ if(!hechas.has(x.d+'|'+x.a)) hechas.set(x.d+'|'+x.a,x); });
+  const act=CAT.areas.filter(a=>a.activa).sort((x,y)=>DEPS.indexOf(x.d)-DEPS.indexOf(y.d)||nat(x.a,y.a));
+  const grupos=[...AUDS().map(n=>({n,as:act.filter(a=>a.auditor===n)})),{n:'Sin asignar',as:act.filter(a=>!AUDS().includes(a.auditor||''))}].filter(g=>g.n!=='Sin asignar'||g.as.length);
+  const fdm=s=>String(s||'').split('-').reverse().join('/');
+  P.innerHTML=`<div class="card"><h2>Avance del mes</h2><p class="sub">Áreas activas por auditor asignado. Un área cuenta como hecha si tiene al menos una auditoría en el mes, la haya hecho quien la haya hecho.</p>
+    <div class="row"><div class="s" style="flex:0 0 200px"><label class="f" for="avM">Mes</label><input id="avM" type="month" value="${avYM}"></div></div></div>
+   ${grupos.map(g=>{ const ok=g.as.filter(a=>hechas.has(a.d+'|'+a.a)), pe=g.as.filter(a=>!hechas.has(a.d+'|'+a.a)), pct=g.as.length?Math.round(ok.length/g.as.length*100):0;
+     return `<div class="card"><div class="row" style="justify-content:space-between;align-items:baseline"><h2 style="flex:1">${esc(g.n)}</h2><b style="font-size:18px">${ok.length} de ${g.as.length}</b></div>
+      <div style="height:10px;border-radius:5px;background:var(--bg);overflow:hidden;margin:8px 0 14px"><i style="display:block;height:100%;width:${pct}%;background:var(--ok)"></i></div>
+      <div class="wrap"><table><thead><tr><th>Área</th><th>Departamento</th><th>Estado</th><th>Fecha</th><th>Calificación</th><th>Folio</th></tr></thead><tbody>
+      ${[...pe,...ok].map(a=>{ const x=hechas.get(a.d+'|'+a.a); return `<tr><td><b>${esc(a.a)}</b></td><td>${esc(DN[a.d]||a.d)}</td><td style="font-weight:700;color:${x?'var(--ok)':'var(--mal)'}">${x?'Hecha':'Pendiente'}</td><td>${x?fdm(x.fe):''}</td><td>${x?x.p:''}</td><td>${x?x.f:''}</td></tr>`; }).join('')||'<tr><td colspan="6" class="sub">Sin áreas asignadas</td></tr>'}
+      </tbody></table></div></div>`; }).join('')}`;
+  $('avM').onchange=e=>{ if(e.target.value){ avYM=e.target.value; vAva(P); } };
 }
 
 // ---------- Planes de acción (liberar registros con error) ----------
