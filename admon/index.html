@@ -390,7 +390,7 @@ function calcular(L,conf,pers,nom){
     return {id:g.id,nombre:g.nombre,d:g.d,cal,calT:tr2(cal),origen,monto:cal==null?0:montoDe(cal,conf.tabulador),personas,aviso};
   });
   const GM=new Map(grupos.map(g=>[g.id,g])), PM=new Map(pers.map(p=>[p.no,p]));
-  const filas=(nom?.lista||[]).map(b=>{ const p=PM.get(b.no), g=p?GM.get(p.g):null; return {no:b.no,tipo:b.tipo,contrato:b.contrato,nombre:b.nombre,depto:b.depto,linea:g?g.nombre:'',cal:g&&g.calT!=null?g.calT:(g?0:''),monto:g?g.monto:''}; });
+  const filas=(nom?.lista||[]).map(b=>{ const p=PM.get(b.no), g=p?GM.get(p.g):null; return {no:b.no,tipo:b.tipo,nombre:b.nombre,depto:b.depto,linea:g?g.nombre:'',cal:g&&g.calT!=null?g.calT:(g?0:''),monto:g?g.monto:''}; });
   const enBase=new Set((nom?.lista||[]).map(b=>b.no));
   const fuera=pers.filter(p=>!enBase.has(p.no));
   const tabla=DEPS.map(d=>{ const as=CAT.areas.filter(a=>a.d===d).map(a=>a.a); L.filter(x=>x.d===d).forEach(x=>{ if(!as.includes(x.a)) as.push(x.a); });
@@ -480,8 +480,8 @@ async function vCieCierre(B,conf,P){
   $('ciTx').onclick=()=>{ const aoa=[['Departamento','Área',MESNA[+ym.slice(5)-1],'Promedio depto.']]; R.tabla.forEach(x=>x.areas.forEach((a,i)=>aoa.push([i?'':DN[x.d],a.a,a.cal==null?'N/A':tr2(a.cal),i?'':(x.prom==null?'N/A':tr2(x.prom))]))); aoa.push(['','Total planta','',R.planta==null?'N/A':tr2(R.planta)]);
     bajarXLSX(`Resultados 8S - ${mesTxtA(ym)}.xlsx`,'8S',aoa,[24,26,12,16]).catch(fallo); };
   $('ciRH').onclick=()=>{ if(!R.filas.length){ toast('Falta cargar la lista de nóminas.'); return; }
-    const aoa=[['No.','Tipo empleado','Contrato','Nombre','Departamento','Línea','Calificación','Monto'],...R.filas.map(f=>[+f.no||f.no,f.tipo,f.contrato,f.nombre,f.depto,f.linea,f.cal,f.monto])];
-    bajarXLSX(`Bono 8S RH - ${mesTxtA(ym)}.xlsx`,'RH',aoa,[8,16,14,40,26,36,12,10]).catch(fallo); };
+    const aoa=[['No.','Tipo empleado','Nombre','Departamento','Línea','Calificación','Monto'],...R.filas.map(f=>[+f.no||f.no,f.tipo,f.nombre,f.depto,f.linea,f.cal,f.monto])];
+    bajarXLSX(`Bono 8S RH - ${mesTxtA(ym)}.xlsx`,'RH',aoa,[8,16,40,26,36,12,10]).catch(fallo); };
   const cer=$('ciCer'); if(cer) cer.onclick=async()=>{
     if(!confirm(`¿Cerrar ${mesTxtA(ym)}?\n\n${R.personas} personas · ${money(R.total)}${avisos.length?`\n\nHay ${avisos.length} aviso(s) sin resolver.`:''}\n\nSe guardará una foto fija del cálculo.`)) return;
     try{ const log=[...(snap?.log||[]),{accion:'cerrado',por:auth.currentUser?.email||'',fecha:new Date().toISOString()}];
@@ -555,7 +555,7 @@ async function vCiePersonal(B,conf,P){
 async function vCieNomina(B,P){
   const nom=await ciGet('nomina'), base=nom?.lista||[];
   B.innerHTML=`<div class="card"><h2>Lista de nóminas</h2><p class="sub">${base.length} personas${nom?.actualizado?.toDate?' · actualizada el '+nom.actualizado.toDate().toLocaleDateString('es-MX'):''}. Es la base del Excel para RH: todos aparecen en el archivo; quien no tiene grupo queda en blanco.</p>
-    <p class="sub">Para actualizarla, copia desde el Excel de nóminas las columnas <b>No., Tipo empleado, Contrato, Nombre y Departamento</b> (en ese orden) y pégalas aquí. Antes de guardar verás quién es nuevo, quién ya no aparece y a quién le cambió algún dato.</p>
+    <p class="sub">Para actualizarla, copia desde el Excel de nóminas las columnas <b>No., Tipo empleado, Nombre y Departamento</b> (en ese orden) y pégalas aquí. Antes de guardar verás quién es nuevo, quién ya no aparece y a quién le cambió algún dato.</p>
     <textarea id="nbPeg" rows="5" style="width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px;font:inherit;font-size:14px"></textarea>
     <div class="row" style="margin-top:8px"><button class="btn b2" id="nbRev">Revisar</button></div><div id="nbPrev"></div></div>`;
   $('nbRev').onclick=()=>{
@@ -563,10 +563,10 @@ async function vCieNomina(B,P){
     const nueva=$('nbPeg').value.split(/\r?\n/).map(l=>l.split('\t').map(x=>x.trim())).filter(c=>c.join('')).map(c=>{
       const n=String(c[0]||'').replace(/\D/g,''); if(!n){ if(!/^no/i.test(c[0]||'')) err.push(c.join(' ')); return null; }
       if(vistos.has(n)){ err.push('Repetida: '+n); return null; } vistos.add(n);
-      return {no:n,tipo:(c[1]||'').toUpperCase(),contrato:(c[2]||'').toUpperCase(),nombre:(c[3]||'').replace(/\s+/g,' ').toUpperCase(),depto:(c[4]||'').replace(/\s+/g,' ')}; }).filter(Boolean);
+      return {no:n,tipo:(c[1]||'').toUpperCase(),nombre:(c[2]||'').replace(/\s+/g,' ').toUpperCase(),depto:(c[3]||'').replace(/\s+/g,' ')}; }).filter(Boolean);
     if(!nueva.length){ $('nbPrev').innerHTML='<p class="err">No se reconocieron renglones.</p>'; return; }
     const A=new Map(base.map(b=>[b.no,b])), Nn=new Map(nueva.map(b=>[b.no,b]));
-    const altas=nueva.filter(b=>!A.has(b.no)), bajas=base.filter(b=>!Nn.has(b.no)), cambios=nueva.filter(b=>A.has(b.no)&&['tipo','contrato','nombre','depto'].some(k=>sinAc(A.get(b.no)[k])!==sinAc(b[k])));
+    const altas=nueva.filter(b=>!A.has(b.no)), bajas=base.filter(b=>!Nn.has(b.no)), cambios=nueva.filter(b=>A.has(b.no)&&['tipo','nombre','depto'].some(k=>sinAc(A.get(b.no)[k])!==sinAc(b[k])));
     const li=(t,l,f)=>l.length?`<details ${l.length<15?'open':''}><summary style="cursor:pointer;font-weight:700">${t} (${l.length})</summary><ul>${l.map(f).join('')}</ul></details>`:'';
     $('nbPrev').innerHTML=`<p class="sub" style="margin-top:10px"><b>${nueva.length}</b> personas en la lista nueva (antes ${base.length}).</p>
       ${li('Nuevas',altas,b=>`<li>${esc(b.no)} · ${esc(b.nombre)} · ${esc(b.depto)}</li>`)}${li('Ya no aparecen',bajas,b=>`<li>${esc(b.no)} · ${esc(b.nombre)}</li>`)}
