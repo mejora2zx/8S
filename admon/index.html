@@ -75,6 +75,11 @@ td.acts .btn{padding:6px 10px;font-size:13px}
 .qe.nn{box-shadow:inset 4px 0 0 var(--mal);padding-left:8px}
 .sh{font-weight:800;margin-top:16px;color:var(--azul)}
 .cal{font-size:40px;font-weight:800;font-variant-numeric:tabular-nums}
+.avisos{background:#FFF4E5;color:#7A3E00;border:1px solid #F2B36B;border-radius:10px;padding:10px 14px;margin-top:12px;font-size:14px}
+.avisos ul{margin:6px 0 0;padding-left:20px}
+.est-c{background:#E5F6EA;color:#146C2E;border:1px solid #8FD1A3;border-radius:99px;padding:3px 12px;font-weight:800;font-size:13px}
+.est-a{background:#FFF4E5;color:#9A5200;border:1px solid #F2B36B;border-radius:99px;padding:3px 12px;font-weight:800;font-size:13px}
+.lnk2{background:none;border:0;color:var(--azul);font-weight:700;cursor:pointer;padding:0;text-decoration:underline;font:inherit}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -97,6 +102,7 @@ td.acts .btn{padding:6px 10px;font-size:13px}
       <button class="tab" role="tab" data-t="aud" aria-selected="false">Auditorías</button>
       <button class="tab" role="tab" data-t="pla" aria-selected="false">Planes de acción</button>
       <button class="tab" role="tab" data-t="ava" aria-selected="false">Avance del mes</button>
+      <button class="tab" role="tab" data-t="cie" aria-selected="false">Cierre del mes</button>
     </div>
     <div id="panel"></div>
   </section>
@@ -138,7 +144,7 @@ async function guardarCat(campo){ await updateDoc(doc(db,'catalogos','general'),
 
 async function render(){
   const P=$('panel'); P.innerHTML='<div class="card">Cargando…</div>';
-  try{ if(tab==='per') await vPer(P); if(tab==='are') await vAre(P); if(tab==='equ') await vEqu(P); if(tab==='aud') vAud(P); if(tab==='pla') vPla(P); if(tab==='ava') await vAva(P); }
+  try{ if(tab==='per') await vPer(P); if(tab==='are') await vAre(P); if(tab==='equ') await vEqu(P); if(tab==='aud') vAud(P); if(tab==='pla') vPla(P); if(tab==='ava') await vAva(P); if(tab==='cie') await vCie(P); }
   catch(e){ console.error(e); P.innerHTML=`<div class="card">${e.code==='permission-denied'?'Tu cuenta no tiene permiso de administración. Pide que la agreguen a las reglas de Firestore.':'No se pudo cargar la información. Recarga la página.'}</div>`; }
 }
 
@@ -350,6 +356,267 @@ async function editarAud(f,a){
     };
   };
   pintar();
+}
+
+// ---------- Cierre del mes: bono 8S (solo administración) ----------
+// Datos en la colección "cierre": config (grupos y tabulador), nomina (lista de nóminas),
+// personal_AAAA-MM (personal por línea del mes) y mes_AAAA-MM (foto fija del cierre).
+const avgA=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+const tr2=v=>v==null?null:Math.floor(v*100+1e-9)/100;
+const f2=v=>v==null?'N/A':String(tr2(v));
+const money=n=>'$'+Number(n||0).toLocaleString('es-MX');
+const sinAc=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+const ymLocal=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+const ymMas=(ym,k)=>{ const d=new Date(+ym.slice(0,4),+ym.slice(5)-1+k,1); return ymLocal(d); };
+const mesTxtA=ym=>MESNA[+ym.slice(5)-1]+' '+ym.slice(0,4);
+const CI={sub:'cie', ym:(()=>{ const d=new Date(); if(d.getDate()<=15) d.setMonth(d.getMonth()-1,1); return ymLocal(d); })(), edG:null, bus:''};
+async function ciGet(k){ const s=await getDoc(doc(db,'cierre',k)); return s.exists()?s.data():null; }
+async function ciSet(k,d){ await setDoc(doc(db,'cierre',k),{...d,actualizado:serverTimestamp()}); }
+const montoDe=(cal,tab)=>{ const t=[...tab].sort((a,b)=>b.min-a.min).find(t=>cal>=t.min); return t?t.monto:0; };
+
+async function datosResumen(ym){ const s=await getDoc(doc(db,'resumen',ym)); return s.exists()?(s.data().auditorias||[]):[]; }
+function calcular(L,conf,pers,nom){
+  const areaCal=a=>avgA(L.filter(x=>x.a===a).map(x=>x.p));
+  const depCal=d=>avgA([...new Set(L.filter(x=>x.d===d).map(x=>x.a))].map(areaCal).filter(v=>v!=null));
+  const grupos=conf.grupos.map(g=>{
+    let cal=null, origen='', aviso='';
+    if(g.tipo==='general'){ cal=depCal(g.d); origen='Promedio de '+(DN[g.d]||g.d); }
+    else{ const vals=g.areas.map(a=>[a,areaCal(a)]), ok=vals.filter(x=>x[1]!=null), no=vals.filter(x=>x[1]==null).map(x=>x[0]);
+      if(ok.length){ cal=avgA(ok.map(x=>x[1])); origen=g.areas.length===1?'Calificación de '+g.areas[0]:'Promedio de '+ok.map(x=>x[0]).join(', ');
+        if(no.length){ origen+=' (sin auditoría: '+no.join(', ')+')'; aviso=`${g.nombre}: ${no.join(', ')} sin auditoría; se promedió solo lo auditado`; } }
+      else{ cal=depCal(g.d); origen=`Sin auditoría de ${g.areas.join(', ')} · promedio de ${DN[g.d]||g.d}`; aviso=`${g.nombre}: sin auditoría; se paga con el promedio de ${DN[g.d]||g.d} (${f2(cal)})`; } }
+    if(cal==null) aviso=`${g.nombre}: ${DN[g.d]||g.d} no tiene auditorías en el mes; monto $0`;
+    const personas=pers.filter(p=>p.g===g.id).length;
+    return {id:g.id,nombre:g.nombre,d:g.d,cal,calT:tr2(cal),origen,monto:cal==null?0:montoDe(cal,conf.tabulador),personas,aviso};
+  });
+  const GM=new Map(grupos.map(g=>[g.id,g])), PM=new Map(pers.map(p=>[p.no,p]));
+  const filas=(nom?.lista||[]).map(b=>{ const p=PM.get(b.no), g=p?GM.get(p.g):null; return {no:b.no,tipo:b.tipo,contrato:b.contrato,nombre:b.nombre,depto:b.depto,linea:g?g.nombre:'',cal:g&&g.calT!=null?g.calT:(g?0:''),monto:g?g.monto:''}; });
+  const enBase=new Set((nom?.lista||[]).map(b=>b.no));
+  const fuera=pers.filter(p=>!enBase.has(p.no));
+  const tabla=DEPS.map(d=>{ const as=CAT.areas.filter(a=>a.d===d).map(a=>a.a); L.filter(x=>x.d===d).forEach(x=>{ if(!as.includes(x.a)) as.push(x.a); });
+    return {d,prom:depCal(d),areas:as.sort(nat).map(a=>({a,cal:areaCal(a)}))}; });
+  const planta=avgA(tabla.map(t=>t.prom).filter(v=>v!=null));
+  const conBono=filas.filter(f=>f.linea);
+  return {grupos,filas,fuera,tabla,planta,total:conBono.reduce((s,f)=>s+(+f.monto||0),0),personas:conBono.length};
+}
+function tablaHTML(tb,planta,ym){
+  const th='background:#0D18A8;color:#fff;font-weight:bold;padding:4px 8px;border:1px solid #7f86c9;font-family:Calibri,Arial;font-size:11pt';
+  const td='padding:3px 8px;border:1px solid #b7bbd6;font-family:Calibri,Arial;font-size:11pt';
+  const c=v=>v==null?`<td style="${td};text-align:center;color:#777">N/A</td>`:`<td style="${td};text-align:center;font-weight:bold;background:${v>=95?'#DDF3E3':'#FADBD8'};color:${v>=95?'#146C2E':'#B3221B'}">${f2(v)}</td>`;
+  let h=`<table style="border-collapse:collapse"><tr><th style="${th}">Departamento</th><th style="${th}">Área</th><th style="${th}">${MESNA[+ym.slice(5)-1]}</th><th style="${th}">Promedio depto.</th></tr>`;
+  tb.forEach(t=>t.areas.forEach((a,i)=>{ h+=`<tr>${i===0?`<td rowspan="${t.areas.length}" style="${td};font-weight:bold;vertical-align:middle">${esc(DN[t.d]||t.d)}</td>`:''}<td style="${td}">${esc(a.a)}</td>${c(a.cal)}${i===0?c(t.prom).replace('<td ',`<td rowspan="${t.areas.length}" `):''}</tr>`; }));
+  h+=`<tr><td colspan="3" style="${td};font-weight:bold;text-align:right">Total planta</td>${c(planta)}</tr></table>`;
+  return h;
+}
+function cargarXLSX(){ return new Promise((ok,err)=>{ if(window.XLSX) return ok(); const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=ok; s.onerror=err; document.head.appendChild(s); }); }
+async function bajarXLSX(nombre,hoja,aoa,anchos){ await cargarXLSX(); const ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=anchos.map(w=>({wch:w})); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,hoja); XLSX.writeFile(wb,nombre); }
+
+async function vCie(P){
+  await cargarCat();
+  const conf=await ciGet('config');
+  if(!conf){ return vCiePrecarga(P); }
+  const subs=[['cie','Cierre y correos'],['per','Personal por línea'],['nom','Lista de nóminas'],['cfg','Grupos y tabulador']];
+  P.innerHTML=`<div class="card" style="padding:12px 16px"><div class="row" style="align-items:center;gap:8px">${subs.map(([k,t])=>`<button class="btn ${CI.sub===k?'b2':'b3'}" data-sub="${k}">${t}</button>`).join('')}
+    <div style="margin-left:auto;display:flex;gap:8px;align-items:center"><label class="f" for="ciM" style="margin:0">Mes</label><input id="ciM" type="month" value="${CI.ym}" style="width:auto;margin:0"></div></div></div><div id="ciBox"><div class="card">Cargando…</div></div>`;
+  P.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{ CI.sub=b.dataset.sub; vCie(P); });
+  $('ciM').onchange=e=>{ if(e.target.value){ CI.ym=e.target.value; vCie(P); } };
+  const B=$('ciBox');
+  try{
+    if(CI.sub==='cie') await vCieCierre(B,conf,P);
+    if(CI.sub==='per') await vCiePersonal(B,conf,P);
+    if(CI.sub==='nom') await vCieNomina(B,P);
+    if(CI.sub==='cfg') await vCieConfig(B,conf,P);
+  }catch(e){ console.error(e); B.innerHTML=`<div class="card">${e.code==='permission-denied'?'Faltan las reglas nuevas de Firestore para el cierre del mes.':'No se pudo cargar la información. Recarga la página.'}</div>`; }
+}
+
+// --- precarga inicial desde archivo (el archivo se queda en la computadora) ---
+function vCiePrecarga(P){
+  P.innerHTML=`<div class="card"><h2>Configuración inicial del cierre</h2><p class="sub">Selecciona el archivo <b>precarga_cierre.json</b> con tus grupos de bono, el tabulador, la lista de nóminas y el personal por línea de octubre. El archivo se queda en tu computadora; no lo subas a GitHub.</p>
+    <input type="file" id="pcF" accept=".json" style="width:auto"><div id="pcR" style="margin-top:12px"></div></div>`;
+  $('pcF').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; let d; try{ d=JSON.parse(await f.text()); }catch(x){ $('pcR').innerHTML='<p class="err">El archivo no es válido.</p>'; return; }
+    if(d.tipo!=='precarga-cierre-8s'){ $('pcR').innerHTML='<p class="err">Ese no es el archivo de precarga del cierre.</p>'; return; }
+    const sinArea=d.grupos.flatMap(g=>g.areas.filter(a=>!CAT.areas.some(x=>x.a===a)).map(a=>g.nombre+' → '+a));
+    $('pcR').innerHTML=`<div class="wrap"><table><thead><tr><th>Grupo (plataforma)</th><th>Como estaba en tu Excel</th><th>Tipo</th><th>Personas</th></tr></thead><tbody>${d.grupos.map(g=>`<tr><td><b>${esc(g.nombre)}</b></td><td>${esc(g.excel||'')}</td><td>${g.tipo==='general'?'Promedio del departamento':g.areas.length>1?'Promedio de '+g.areas.length+' líneas':'Una línea'}</td><td>${d.personal.filter(p=>p.g===g.id).length}</td></tr>`).join('')}</tbody></table></div>
+      <p class="sub" style="margin-top:10px">${d.grupos.length} grupos · ${d.personal.length} personas en ${mesTxtA(d.mes)} · ${d.nomina.length} en la lista de nóminas.${sinArea.length?` <b style="color:var(--mal)">Áreas que no existen en el catálogo: ${esc(sinArea.join('; '))}</b>`:''}</p>
+      <button class="btn b1" id="pcGo">Guardar configuración inicial</button>`;
+    $('pcGo').onclick=async()=>{ $('pcGo').disabled=true; try{
+      await ciSet('config',{grupos:d.grupos.map(({excel,...g})=>g),tabulador:d.tabulador});
+      await ciSet('nomina',{lista:d.nomina,nuevos:[]});
+      await ciSet('personal_'+d.mes,{lista:d.personal});
+      toast('Configuración guardada'); CI.ym=d.mes; CI.sub='cie'; vCie(P); }catch(x){ $('pcGo').disabled=false; fallo(x); } };
+  };
+}
+
+// --- cierre: revisión, correos y foto fija ---
+async function vCieCierre(B,conf,P){
+  const ym=CI.ym, [snap,pd,nom,L]=await Promise.all([ciGet('mes_'+ym),ciGet('personal_'+ym),ciGet('nomina'),datosResumen(ym)]);
+  const cerrado=!!snap?.cerrado;
+  const pers=pd?.lista||[];
+  const R=cerrado?snap:calcular(L,conf,pers,nom);
+  const pend=cerrado?[]:CAT.areas.filter(a=>a.activa&&!L.some(x=>x.d===a.d&&x.a===a.a)).map(a=>a.a);
+  const nuevosSin=cerrado?[]:(nom?.nuevos||[]).filter(n=>!pers.some(p=>p.no===n));
+  const avisos=cerrado?[]:[
+    ...(!pd?[`No hay personal por línea para ${mesTxtA(ym)}. Ve a "Personal por línea" y cópialo del mes anterior.`]:[]),
+    ...(pend.length?[`Áreas activas sin auditoría en el mes: ${pend.join(', ')}`]:[]),
+    ...R.grupos.filter(g=>g.aviso).map(g=>g.aviso),
+    ...(R.fuera.length?[`${R.fuera.length} persona(s) asignadas que no están en la lista de nóminas: ${R.fuera.map(p=>p.no+' '+p.nombre).join('; ')}`]:[]),
+    ...(nuevosSin.length?[`${nuevosSin.length} persona(s) nuevas en nóminas sin grupo asignado (revisa si participan)`]:[]),
+  ];
+  B.innerHTML=`<div class="card"><div class="row" style="justify-content:space-between;align-items:baseline"><h2 style="flex:1">Cierre de ${mesTxtA(ym)}</h2>
+      ${cerrado?`<span class="est-c">Cerrado · ${esc(snap.cerradoPor||'')}</span>`:'<span class="est-a">Abierto</span>'}</div>
+    <div class="det"><div><b>Personas con bono</b>${R.personas}</div><div><b>Monto total</b>${money(R.total)}</div><div><b>Total planta</b>${f2(R.planta)}</div><div><b>Grupos</b>${R.grupos.length}</div></div>
+    ${avisos.length?`<div class="avisos"><b>Revisa antes de cerrar:</b><ul>${avisos.map(a=>`<li>${esc(a)}</li>`).join('')}</ul></div>`:''}
+    <div class="row" style="margin-top:12px;gap:8px">
+      <button class="btn b2" id="ciCop">Correo 1 · Copiar tabla</button><button class="btn b3" id="ciTx">Tabla en Excel</button>
+      <button class="btn b2" id="ciRH">Correo 2 · Excel para RH</button>
+      ${cerrado?'<button class="btn bd" id="ciReab">Reabrir mes</button>':`<button class="btn b1" id="ciCer" ${pd?'':'disabled'}>Cerrar mes</button>`}</div>
+    <p class="sub" style="margin-top:8px">${cerrado?'El mes está cerrado: los montos y archivos salen de la foto guardada al cerrar y ya no cambian aunque se corrija una auditoría.':'Al <b>cerrar el mes</b> se guarda una foto fija del cálculo. Los archivos que descargues después serán siempre iguales a lo enviado.'}</p></div>
+   <div class="card"><h2>Cálculo por grupo</h2><div class="wrap"><table><thead><tr><th>Grupo</th><th>Depto.</th><th>Personas</th><th>Calificación</th><th>Cómo se calculó</th><th>Monto c/u</th><th>Subtotal</th></tr></thead><tbody>
+    ${R.grupos.map(g=>`<tr${g.aviso?' style="background:rgba(255,78,0,.07)"':''}><td><b>${esc(g.nombre)}</b></td><td>${esc(DN[g.d]||g.d)}</td><td>${g.personas}</td><td><b>${f2(g.cal)}</b></td><td style="font-size:13px">${esc(g.origen)}</td><td>${money(g.monto)}</td><td>${money(g.monto*g.personas)}</td></tr>`).join('')}</tbody></table></div></div>
+   ${cerrado&&snap.log?.length?`<div class="card"><h2>Historial del cierre</h2><ul>${snap.log.map(l=>`<li>${esc(l.fecha?.slice(0,16).replace('T',' ')||'')} · ${esc(l.accion)} · ${esc(l.por)}${l.motivo?' · '+esc(l.motivo):''}</li>`).join('')}</ul></div>`:''}`;
+  $('ciCop').onclick=async()=>{ const h=tablaHTML(R.tabla,R.planta,ym), t=R.tabla.flatMap(x=>x.areas.map(a=>[DN[x.d],a.a,f2(a.cal)].join('\t'))).join('\n');
+    try{ await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([h],{type:'text/html'}),'text/plain':new Blob([t],{type:'text/plain'})})]); toast('Tabla copiada: pégala en el correo'); }
+    catch(e){ const d=document.createElement('div'); d.innerHTML=h; d.style.cssText='position:fixed;left:-9999px'; document.body.appendChild(d); const r=document.createRange(); r.selectNode(d); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); getSelection().removeAllRanges(); d.remove(); toast('Tabla copiada: pégala en el correo'); } };
+  $('ciTx').onclick=()=>{ const aoa=[['Departamento','Área',MESNA[+ym.slice(5)-1],'Promedio depto.']]; R.tabla.forEach(x=>x.areas.forEach((a,i)=>aoa.push([i?'':DN[x.d],a.a,a.cal==null?'N/A':tr2(a.cal),i?'':(x.prom==null?'N/A':tr2(x.prom))]))); aoa.push(['','Total planta','',R.planta==null?'N/A':tr2(R.planta)]);
+    bajarXLSX(`Resultados 8S - ${mesTxtA(ym)}.xlsx`,'8S',aoa,[24,26,12,16]).catch(fallo); };
+  $('ciRH').onclick=()=>{ if(!R.filas.length){ toast('Falta cargar la lista de nóminas.'); return; }
+    const aoa=[['No.','Tipo empleado','Contrato','Nombre','Departamento','Línea','Calificación','Monto'],...R.filas.map(f=>[+f.no||f.no,f.tipo,f.contrato,f.nombre,f.depto,f.linea,f.cal,f.monto])];
+    bajarXLSX(`Bono 8S RH - ${mesTxtA(ym)}.xlsx`,'RH',aoa,[8,16,14,40,26,36,12,10]).catch(fallo); };
+  const cer=$('ciCer'); if(cer) cer.onclick=async()=>{
+    if(!confirm(`¿Cerrar ${mesTxtA(ym)}?\n\n${R.personas} personas · ${money(R.total)}${avisos.length?`\n\nHay ${avisos.length} aviso(s) sin resolver.`:''}\n\nSe guardará una foto fija del cálculo.`)) return;
+    try{ const log=[...(snap?.log||[]),{accion:'cerrado',por:auth.currentUser?.email||'',fecha:new Date().toISOString()}];
+      await ciSet('mes_'+ym,{cerrado:true,cerradoPor:auth.currentUser?.email||'',cerradoEn:new Date().toISOString(),grupos:R.grupos,filas:R.filas,fuera:R.fuera,tabla:R.tabla,planta:R.planta,total:R.total,personas:R.personas,log});
+      toast('Mes cerrado'); vCie(P); }catch(e){ fallo(e); } };
+  const re=$('ciReab'); if(re) re.onclick=async()=>{ const m=prompt(`Reabrir ${mesTxtA(ym)}. Los montos se volverán a calcular con los datos actuales.\n\nMotivo:`); if(m===null) return; if(!m.trim()){ toast('Escribe el motivo.'); return; }
+    try{ await ciSet('mes_'+ym,{cerrado:false,log:[...(snap.log||[]),{accion:'reabierto',motivo:m.trim(),por:auth.currentUser?.email||'',fecha:new Date().toISOString()}]}); toast('Mes reabierto'); vCie(P); }catch(e){ fallo(e); } };
+}
+
+// --- personal por línea del mes ---
+function optGrupos(conf,sel){ return DEPS.map(d=>{ const gs=conf.grupos.filter(g=>g.d===d); return gs.length?`<optgroup label="${esc(DN[d])}">${gs.map(g=>`<option value="${g.id}" ${g.id===sel?'selected':''}>${esc(g.nombre)}</option>`).join('')}</optgroup>`:''; }).join(''); }
+async function vCiePersonal(B,conf,P){
+  const ym=CI.ym, [pd,nom,snap]=await Promise.all([ciGet('personal_'+ym),ciGet('nomina'),ciGet('mes_'+ym)]);
+  const cerrado=!!snap?.cerrado, base=new Map((nom?.lista||[]).map(b=>[b.no,b]));
+  if(!pd){
+    let prev=null; for(let k=1;k<=12&&!prev;k++){ const y=ymMas(ym,-k); const d=await ciGet('personal_'+y); if(d) prev={ym:y,d}; }
+    B.innerHTML=`<div class="card"><h2>Personal por línea · ${mesTxtA(ym)}</h2><p class="sub">Este mes todavía no tiene lista.</p>
+      ${prev?`<button class="btn b1" id="ppCopy">Copiar de ${mesTxtA(prev.ym)} (${prev.d.lista.length} personas)</button>`:'<p class="sub">No hay meses anteriores para copiar.</p>'}</div>`;
+    if(prev) $('ppCopy').onclick=async()=>{ try{ await ciSet('personal_'+ym,{lista:prev.d.lista,copiadoDe:prev.ym}); toast('Lista copiada'); vCie(P); }catch(e){ fallo(e); } };
+    return;
+  }
+  const L=pd.lista, GN=new Map(conf.grupos.map(g=>[g.id,g]));
+  const guardar=async(nueva,msg)=>{ try{ await ciSet('personal_'+ym,{...pd,lista:nueva}); pd.lista=nueva; toast(msg); vCie(P); }catch(e){ fallo(e); } };
+  const nuevosSin=(nom?.nuevos||[]).filter(n=>!L.some(p=>p.no===n)).map(n=>base.get(n)).filter(Boolean);
+  const fuera=L.filter(p=>nom&&!base.has(p.no));
+  const q=sinAc(CI.bus), vis=L.filter(p=>!q||sinAc(p.no+' '+p.nombre+' '+(GN.get(p.g)?.nombre||'')).includes(q));
+  const orden=conf.grupos.map(g=>g.id);
+  B.innerHTML=`${cerrado?'<div class="card avisos">El mes está <b>cerrado</b>: la lista solo se puede consultar. Para cambiarla, reabre el mes en "Cierre y correos".</div>':''}
+   ${!cerrado&&(nuevosSin.length||fuera.length)?`<div class="card avisos">${nuevosSin.length?`<b>Nuevos en nóminas sin grupo (${nuevosSin.length}):</b> ${nuevosSin.map(b=>`<button class="lnk2" data-asig="${esc(b.no)}">${esc(b.no)} ${esc(b.nombre)}</button>`).join(' · ')}<br>`:''}
+     ${fuera.length?`<b>No están en la lista de nóminas (${fuera.length}):</b> ${fuera.map(p=>`${esc(p.no)} ${esc(p.nombre)}`).join(' · ')} <span class="sub">(posibles bajas)</span>`:''}</div>`:''}
+   ${cerrado?'':`<div class="card"><h2>Agregar o mover persona</h2><div class="row">
+     <div class="s"><label class="f" for="ppNo">Nómina</label><input id="ppNo" inputmode="numeric"></div>
+     <div><label class="f">Nombre</label><div id="ppNom" style="padding:10px 0;font-weight:700">—</div></div>
+     <div><label class="f" for="ppG">Grupo</label><select id="ppG"><option value="">Selecciona</option>${optGrupos(conf,'')}</select></div>
+     <div style="flex:0 0 auto"><button class="btn b1" id="ppAdd">Guardar</button></div></div><div class="err" id="ppErr"></div>
+     <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Pegar varias desde Excel</summary>
+      <p class="sub">Columnas <b>Nómina</b> y <b>Grupo</b> (o Nómina, Nombre y Grupo). El grupo debe escribirse como aparece en la plataforma. Si la persona ya está, se cambia de grupo.</p>
+      <textarea id="ppPeg" rows="4" style="width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px;font:inherit;font-size:14px"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn b2" id="ppRev">Revisar</button></div><div id="ppPrev"></div></details></div>`}
+   <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="flex:1">Personal por línea · ${mesTxtA(ym)} (${L.length})</h2><div style="max-width:300px"><input id="ppBus" type="search" placeholder="Buscar nómina, nombre o grupo" value="${esc(CI.bus)}"></div></div>
+   <div class="wrap"><table><thead><tr><th>Nómina</th><th>Nombre</th><th>Grupo</th><th></th></tr></thead><tbody>
+   ${[...vis].sort((a,b)=>orden.indexOf(a.g)-orden.indexOf(b.g)||nat(a.nombre,b.nombre)).map(p=>`<tr><td>${esc(p.no)}</td><td>${esc(p.nombre)}</td><td>${cerrado?esc(GN.get(p.g)?.nombre||'(grupo eliminado)'):`<select class="ppSel" data-no="${esc(p.no)}" style="margin:0;min-height:0;padding:6px">${GN.has(p.g)?'':'<option value="">(grupo eliminado)</option>'}${optGrupos(conf,p.g)}</select>`}</td><td class="acts">${cerrado?'':`<button class="btn bd" data-quitar="${esc(p.no)}">Quitar</button>`}</td></tr>`).join('')}
+   </tbody></table></div></div>`;
+  const bus=$('ppBus'); bus.oninput=()=>{ CI.bus=bus.value; clearTimeout(bus._t); bus._t=setTimeout(async()=>{ await vCie(P); const n=$('ppBus'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
+  if(cerrado) return;
+  const nomLookup=()=>{ const n=$('ppNo').value.replace(/\D/g,''); $('ppNo').value=n; const b=base.get(n), p=L.find(x=>x.no===n); $('ppNom').textContent=b?b.nombre:(p?p.nombre:(n?'No está en la lista de nóminas':'—')); if(p) $('ppG').value=p.g; };
+  $('ppNo').oninput=nomLookup;
+  B.querySelectorAll('[data-asig]').forEach(b=>b.onclick=()=>{ $('ppNo').value=b.dataset.asig; nomLookup(); $('ppG').focus(); });
+  $('ppAdd').onclick=()=>{ const n=$('ppNo').value.replace(/\D/g,''), g=$('ppG').value, b=base.get(n), p=L.find(x=>x.no===n);
+    if(!n||!g){ $('ppErr').textContent='Escribe la nómina y elige el grupo.'; return; }
+    if(!b&&!p){ $('ppErr').textContent='Esa nómina no está en la lista de nóminas. Actualiza la lista primero.'; return; }
+    guardar(p?L.map(x=>x.no===n?{...x,g}:x):[...L,{no:n,nombre:b.nombre,g}], p?`${p.nombre} se movió a ${GN.get(g).nombre}`:`${b.nombre} agregado`); };
+  B.querySelectorAll('.ppSel').forEach(s=>s.onchange=()=>{ const n=s.dataset.no; guardar(L.map(x=>x.no===n?{...x,g:s.value}:x),'Grupo actualizado'); });
+  B.querySelectorAll('[data-quitar]').forEach(b=>b.onclick=()=>{ const p=L.find(x=>x.no===b.dataset.quitar); if(confirm(`¿Quitar a ${p.nombre} de la lista de ${mesTxtA(ym)}?`)) guardar(L.filter(x=>x.no!==p.no),'Persona quitada'); });
+  $('ppRev').onclick=()=>{
+    const GB=new Map(conf.grupos.map(g=>[sinAc(g.nombre),g])), vistos=new Set();
+    const R=$('ppPeg').value.split(/\r?\n/).map(l=>l.split(/\t|;/).map(x=>x.trim())).filter(c=>c.join('')).map(c=>{
+      const n=String(c[0]||'').replace(/\D/g,''), gtxt=c.length>=3?c[2]:c[1], g=GB.get(sinAc(gtxt)), b=base.get(n), p=L.find(x=>x.no===n);
+      if(!n&&/n[oó]mina/i.test(c[0]||'')) return null;
+      if(!n) return {n,msg:'Falta la nómina',ok:false}; if(vistos.has(n)) return {n,msg:'Nómina repetida en la lista',ok:false}; vistos.add(n);
+      if(!g) return {n,msg:`No existe el grupo "${gtxt||''}"`,ok:false};
+      if(!b&&!p) return {n,msg:'No está en la lista de nóminas',ok:false};
+      return {n,g:g.id,nombre:b?.nombre||p.nombre,msg:p?(p.g===g.id?'Sin cambio':`Mover a ${g.nombre}`):`Agregar a ${g.nombre}`,ok:true}; }).filter(Boolean);
+    const ok=R.filter(r=>r.ok&&r.msg!=='Sin cambio');
+    $('ppPrev').innerHTML=`<div class="wrap" style="margin-top:10px"><table><tbody>${R.map(r=>`<tr><td>${esc(r.n)}</td><td>${esc(r.nombre||'')}</td><td style="font-weight:600;color:${r.ok?'var(--ok)':'var(--mal)'}">${esc(r.msg)}</td></tr>`).join('')}</tbody></table></div><button class="btn b1" id="ppGo" ${ok.length?'':'disabled'} style="margin-top:8px">Aplicar ${ok.length} cambio(s)</button>`;
+    const go=$('ppGo'); if(go) go.onclick=()=>{ let nueva=[...L]; ok.forEach(r=>{ const i=nueva.findIndex(x=>x.no===r.n); if(i>=0) nueva[i]={...nueva[i],g:r.g}; else nueva.push({no:r.n,nombre:r.nombre,g:r.g}); }); guardar(nueva,`${ok.length} cambio(s) aplicados`); };
+  };
+}
+
+// --- lista de nóminas ---
+async function vCieNomina(B,P){
+  const nom=await ciGet('nomina'), base=nom?.lista||[];
+  B.innerHTML=`<div class="card"><h2>Lista de nóminas</h2><p class="sub">${base.length} personas${nom?.actualizado?.toDate?' · actualizada el '+nom.actualizado.toDate().toLocaleDateString('es-MX'):''}. Es la base del Excel para RH: todos aparecen en el archivo; quien no tiene grupo queda en blanco.</p>
+    <p class="sub">Para actualizarla, copia desde el Excel de nóminas las columnas <b>No., Tipo empleado, Contrato, Nombre y Departamento</b> (en ese orden) y pégalas aquí. Antes de guardar verás quién es nuevo, quién ya no aparece y a quién le cambió algún dato.</p>
+    <textarea id="nbPeg" rows="5" style="width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px;font:inherit;font-size:14px"></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn b2" id="nbRev">Revisar</button></div><div id="nbPrev"></div></div>`;
+  $('nbRev').onclick=()=>{
+    const vistos=new Set(), err=[];
+    const nueva=$('nbPeg').value.split(/\r?\n/).map(l=>l.split('\t').map(x=>x.trim())).filter(c=>c.join('')).map(c=>{
+      const n=String(c[0]||'').replace(/\D/g,''); if(!n){ if(!/^no/i.test(c[0]||'')) err.push(c.join(' ')); return null; }
+      if(vistos.has(n)){ err.push('Repetida: '+n); return null; } vistos.add(n);
+      return {no:n,tipo:(c[1]||'').toUpperCase(),contrato:(c[2]||'').toUpperCase(),nombre:(c[3]||'').replace(/\s+/g,' ').toUpperCase(),depto:(c[4]||'').replace(/\s+/g,' ')}; }).filter(Boolean);
+    if(!nueva.length){ $('nbPrev').innerHTML='<p class="err">No se reconocieron renglones.</p>'; return; }
+    const A=new Map(base.map(b=>[b.no,b])), Nn=new Map(nueva.map(b=>[b.no,b]));
+    const altas=nueva.filter(b=>!A.has(b.no)), bajas=base.filter(b=>!Nn.has(b.no)), cambios=nueva.filter(b=>A.has(b.no)&&['tipo','contrato','nombre','depto'].some(k=>sinAc(A.get(b.no)[k])!==sinAc(b[k])));
+    const li=(t,l,f)=>l.length?`<details ${l.length<15?'open':''}><summary style="cursor:pointer;font-weight:700">${t} (${l.length})</summary><ul>${l.map(f).join('')}</ul></details>`:'';
+    $('nbPrev').innerHTML=`<p class="sub" style="margin-top:10px"><b>${nueva.length}</b> personas en la lista nueva (antes ${base.length}).</p>
+      ${li('Nuevas',altas,b=>`<li>${esc(b.no)} · ${esc(b.nombre)} · ${esc(b.depto)}</li>`)}${li('Ya no aparecen',bajas,b=>`<li>${esc(b.no)} · ${esc(b.nombre)}</li>`)}
+      ${li('Con cambios',cambios,b=>`<li>${esc(b.no)} · ${esc(b.nombre)}</li>`)}${err.length?`<p class="err">Renglones ignorados: ${esc(err.slice(0,5).join(' | '))}</p>`:''}
+      <button class="btn b1" id="nbGo" style="margin-top:8px">Guardar lista de nóminas</button>`;
+    $('nbGo').onclick=async()=>{ try{ await ciSet('nomina',{lista:nueva,nuevos:altas.map(b=>b.no)}); toast('Lista de nóminas actualizada'); vCie(P); }catch(e){ fallo(e); } };
+  };
+}
+
+// --- grupos y tabulador ---
+async function vCieConfig(B,conf,P){
+  const pd=await ciGet('personal_'+CI.ym), cnt=id=>(pd?.lista||[]).filter(p=>p.g===id).length;
+  const e=CI.edG!=null?conf.grupos.find(g=>g.id===CI.edG):null, dSel=e?.d||CI.dG||DEPS[0];
+  const tab=[...conf.tabulador].sort((a,b)=>b.min-a.min);
+  B.innerHTML=`<div class="card"><h2>${e?'Editar grupo':'Agregar grupo'}</h2><p class="sub">Un grupo es lo que aparece en la columna "Línea" del archivo de RH. Puede tomar la calificación de una o varias líneas (promedio) o el promedio general del departamento. Los cambios aplican a los meses abiertos; los meses cerrados no cambian.</p>
+    <div class="row"><div><label class="f" for="cgD">Departamento</label><select id="cgD">${DEPS.map(d=>`<option value="${d}" ${d===dSel?'selected':''}>${DN[d]}</option>`).join('')}</select></div>
+     <div><label class="f">Tipo</label><select id="cgT"><option value="lineas" ${e?.tipo!=='general'?'selected':''}>Líneas específicas</option><option value="general" ${e?.tipo==='general'?'selected':''}>General del departamento</option></select></div>
+     <div><label class="f" for="cgN">Nombre del grupo</label><input id="cgN" value="${esc(e?.nombre||'')}" placeholder="Se sugiere solo"></div></div>
+    <div id="cgA" style="margin-top:10px"></div><div class="err" id="cgErr"></div>
+    <div class="row" style="margin-top:8px"><button class="btn b1" id="cgOk">${e?'Guardar cambios':'Agregar grupo'}</button>${e?'<button class="btn b3" id="cgNo">Cancelar</button>':''}</div></div>
+   <div class="card"><h2>Grupos de bono (${conf.grupos.length})</h2><div class="wrap"><table><thead><tr><th>Grupo</th><th>Cómo se calcula</th><th>Personas (${esc(mesTxtA(CI.ym))})</th><th></th></tr></thead><tbody>
+    ${DEPS.map(d=>{ const gs=conf.grupos.filter(g=>g.d===d); return gs.length?`<tr><td colspan="4" class="grp">${DN[d]}</td></tr>`+gs.map(g=>`<tr><td><b>${esc(g.nombre)}</b></td><td>${g.tipo==='general'?'Promedio del departamento':g.areas.length>1?'Promedio de '+esc(g.areas.join(', ')):'Calificación de '+esc(g.areas[0]||'')}</td><td>${cnt(g.id)}</td><td class="acts"><button class="btn b3" data-ed="${g.id}">Editar</button> <button class="btn bd" data-del="${g.id}">Eliminar</button></td></tr>`).join(''):''; }).join('')}
+   </tbody></table></div></div>
+   <div class="card"><h2>Tabulador</h2><p class="sub">Monto según la calificación exacta del grupo (sin redondear). Cada renglón aplica <b>desde</b> la calificación mínima indicada hasta el siguiente rango.</p>
+    <table style="max-width:420px"><thead><tr><th>Desde calificación</th><th>Monto</th></tr></thead><tbody>${tab.map((t,i)=>`<tr><td><input class="tbMin" data-i="${i}" type="number" step="0.01" value="${t.min}" style="margin:0;min-height:0;padding:6px"></td><td><input class="tbMon" data-i="${i}" type="number" step="1" value="${t.monto}" style="margin:0;min-height:0;padding:6px"></td></tr>`).join('')}</tbody></table>
+    <div class="row" style="margin-top:8px"><button class="btn b1" id="tbOk">Guardar tabulador</button></div></div>`;
+  const pintarAreas=()=>{ const d=$('cgD').value, t=$('cgT').value;
+    if(t==='general'){ $('cgA').innerHTML='<p class="sub">Toma el promedio de todas las áreas auditadas del departamento.</p>'; sugerir(); return; }
+    const sel=new Set(e&&e.d===d?e.areas:[]);
+    $('cgA').innerHTML=`<label class="f">Líneas del grupo</label><div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px">${CAT.areas.filter(a=>a.d===d).sort((x,y)=>nat(x.a,y.a)).map(a=>`<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" class="cgAr" value="${esc(a.a)}" ${sel.has(a.a)?'checked':''} style="width:auto;margin:0">${esc(a.a)}</label>`).join('')}</div>`;
+    B.querySelectorAll('.cgAr').forEach(c=>c.onchange=sugerir); };
+  const sugerir=()=>{ if(e&&$('cgN').dataset.toc) return; const d=$('cgD').value; $('cgN').placeholder=$('cgT').value==='general'?'General '+DN[d]:([...B.querySelectorAll('.cgAr:checked')].map(c=>c.value).join(' / ')||'Se sugiere solo'); };
+  $('cgN').oninput=()=>{ $('cgN').dataset.toc='1'; };
+  $('cgD').onchange=()=>{ CI.dG=$('cgD').value; pintarAreas(); }; $('cgT').onchange=pintarAreas; pintarAreas();
+  const guardarConf=async(nc,msg)=>{ try{ await ciSet('config',nc); toast(msg); CI.edG=null; vCie(P); }catch(x){ fallo(x); } };
+  if($('cgNo')) $('cgNo').onclick=()=>{ CI.edG=null; vCie(P); };
+  $('cgOk').onclick=()=>{ const d=$('cgD').value, t=$('cgT').value, areas=t==='general'?[]:[...B.querySelectorAll('.cgAr:checked')].map(c=>c.value);
+    const nombre=($('cgN').value.trim()||$('cgN').placeholder).replace(/\s+/g,' ');
+    if(t==='lineas'&&!areas.length){ $('cgErr').textContent='Elige al menos una línea.'; return; }
+    if(!nombre||nombre==='Se sugiere solo'){ $('cgErr').textContent='Escribe el nombre del grupo.'; return; }
+    if(conf.grupos.some(g=>g.id!==e?.id&&sinAc(g.nombre)===sinAc(nombre))){ $('cgErr').textContent='Ya existe un grupo con ese nombre.'; return; }
+    const g={id:e?.id||('g'+Date.now().toString(36)),nombre,d,tipo:t,areas};
+    guardarConf({...conf,grupos:e?conf.grupos.map(x=>x.id===e.id?g:x):[...conf.grupos,g]},e?'Grupo actualizado':'Grupo agregado'); };
+  B.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ CI.edG=b.dataset.ed; vCie(P); window.scrollTo({top:0}); });
+  B.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ const g=conf.grupos.find(x=>x.id===b.dataset.del), n=cnt(g.id);
+    if(n){ alert(`${g.nombre} tiene ${n} persona(s) asignadas en ${mesTxtA(CI.ym)}. Muévelas a otro grupo antes de eliminarlo.`); return; }
+    if(confirm(`¿Eliminar el grupo ${g.nombre}?`)) guardarConf({...conf,grupos:conf.grupos.filter(x=>x.id!==g.id)},'Grupo eliminado'); });
+  $('tbOk').onclick=()=>{ const t=[...B.querySelectorAll('.tbMin')].map((m,i)=>({min:+m.value,monto:+B.querySelectorAll('.tbMon')[i].value}));
+    if(t.some(x=>isNaN(x.min)||isNaN(x.monto))||!t.some(x=>x.min===0)){ toast('Revisa el tabulador: debe incluir un renglón desde 0.'); return; }
+    guardarConf({...conf,tabulador:t},'Tabulador guardado'); };
 }
 
 // ---------- Auditores y avance del mes ----------
